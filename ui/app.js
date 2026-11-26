@@ -5399,6 +5399,18 @@ function monthDataSig(d){
   return parts.join(';');
 }
 
+/* #11 月报格子数字：只数真游戏（排除 cd: 伪游戏），显示即实际 */
+function monthDone(games, dayGames){
+  let done = 0, total = 0;
+  (games || []).forEach(function(g){
+    if (String(g.game).indexOf('cd:') === 0) return;
+    total += 1;
+    const c = (dayGames || {})[g.game] || {};
+    if (c.known && c.finished) done += 1;
+  });
+  return { done: done, total: total };
+}
+
 function renderMonthModal(d){
   document.getElementById('month-title').textContent = d.label + ' · 月报';
   document.getElementById('month-prev').disabled = !d.prev;

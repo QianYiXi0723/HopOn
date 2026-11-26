@@ -1541,24 +1541,16 @@
   .hm-cell.dim{opacity:.28}
   .month-nav{display:flex;gap:6px;margin-left:10px}
   .modal--month .seg-mini{margin-left:10px}
-  /* 热力日历（GitHub 贡献图范式）：7 列按周分行，深浅=当日完成游戏数 */
+  /* 月报总表（2026-11-27 #12 定稿）：去颜色深浅，格子写日期+游戏完成数（显示即实际） */
   .mc-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
   .mc-wd{font-size:11px;color:var(--muted);text-align:center}
-  .mc-day{height:30px;border-radius:4px;display:flex;align-items:center;
-    justify-content:center;font-size:11px;color:var(--text-secondary);cursor:default}
+  .mc-day{height:34px;border-radius:4px;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:1px;background:var(--subtle);
+    font-size:11px;color:var(--text-secondary);cursor:default}
+  .mc-day em{font-style:normal;font-size:10px;color:var(--text-secondary)}
   .mc-day.blank{background:transparent}
   .mc-day.future{opacity:.25}
   .mc-day.today{box-shadow:inset 0 0 0 2px var(--brand)}
-  .mc-l0{background:var(--subtle)}
-  /* 8 档色梯（2026-11-09：八款游戏随监控数自适应，桶位铺满浅→深） */
-  .mc-l1{background:color-mix(in srgb, var(--ok) 14%, var(--bg-elevated))}
-  .mc-l2{background:color-mix(in srgb, var(--ok) 26%, var(--bg-elevated))}
-  .mc-l3{background:color-mix(in srgb, var(--ok) 38%, var(--bg-elevated))}
-  .mc-l4{background:color-mix(in srgb, var(--ok) 50%, var(--bg-elevated))}
-  .mc-l5{background:color-mix(in srgb, var(--ok) 62%, var(--bg-elevated))}
-  .mc-l6{background:color-mix(in srgb, var(--ok) 74%, var(--bg-elevated))}
-  .mc-l7{background:color-mix(in srgb, var(--ok) 87%, var(--bg-elevated))}
-  .mc-l8{background:var(--ok);color:#fff}
   .mc-day.mc-open{cursor:pointer}
   /* 月报总表长按 → 当天逐游戏明细弹窗（2026-11-18）：点一行=补录/撤销 */
   /* DOM 里这三个浮层都在 month-modal 之前，同级 z-index 会被月报盖住——抬一层 */
