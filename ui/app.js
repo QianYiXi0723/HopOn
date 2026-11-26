@@ -3023,6 +3023,33 @@ function makeSortable(container, opts){
   return api;
 }
 
+/* 按 localStorage 顺序重排游戏数组（无效/新增 id 由 loadOrder 兜底）。
+   三处日常卡渲染点共用，保证拖动后的顺序在重绘/刷新后保持。 */
+function orderGames(games, key){
+  const list = games || [];
+  const byId = {};
+  list.forEach(function(g){ byId[g.game || g.id] = g; });
+  return loadOrder(key, list.map(function(g){ return g.game || g.id; }))
+    .map(function(id){ return byId[id]; }).filter(Boolean);
+}
+
+var _gcardsSort = null;
+/* 每次 .gcards 重建后重绑：先销毁旧实例，再绑新容器容器节点。
+   onCommit 只落 localStorage（R1：同步弹窗在 Task4 才引入）。 */
+function bindGcardsSort(){
+  const grid = document.querySelector('#h-stats .gcards');
+  if (!grid) return;
+  if (_gcardsSort) { try { _gcardsSort.destroy(); } catch (e) {} _gcardsSort = null; }
+  _gcardsSort = makeSortable(grid, {
+    items: function(){
+      return Array.prototype.slice.call(grid.querySelectorAll('[data-sort-id]'))
+        .map(function(el){ return { id: el.getAttribute('data-sort-id'), el: el }; });
+    },
+    mode: 'swap',
+    onCommit: function(ids){ saveOrder('rl-order-gcards', ids); }
+  });
+}
+
 /* ▲▼ 微调：有选中点 → 改库；没选中 → 只改输入框 */
 let rlMoveTimer = null;
 /* 立即落库：拖动松手走这条，0 延迟 */
@@ -3441,7 +3468,8 @@ function renderLive(d){
   const statsBox = document.getElementById('h-stats');
   if (lastHistory && lastHistory.has_data && statsBox && statsBox.querySelector('.gcard')) {
     statsBox.innerHTML = '<div class="gcards">' +
-      (lastHistory.games || []).map(gameCardHtml).join('') + '</div>';
+      orderGames(lastHistory.games || [], 'rl-order-gcards').map(gameCardHtml).join('') + '</div>';
+    bindGcardsSort();
   }
   renderKpiResin(d);
   /* 实时结果一到手就重算「今日完成」KPI：live 说已完成的立刻计入，
@@ -4591,7 +4619,8 @@ function renderHistory(d){
         // 概览卡用与正常态同一套迷你卡骨架：streak/本月统计以 0 起步，
         // 今日状态显示"今日无数据"，第一次巡检写入后原样刷新成真实数据
         statsBox.innerHTML = '<div class="gcards">' +
-          d.games.map(gameCardHtml).join('') + '</div>';
+          orderGames(d.games, 'rl-order-gcards').map(gameCardHtml).join('') + '</div>';
+        bindGcardsSort();
       }
       renderHeatmap(d);
       const box = document.getElementById('h-table');
@@ -4614,7 +4643,8 @@ function renderHistory(d){
   const statsBox = document.getElementById('h-stats');
   if (statsBox) {
     statsBox.innerHTML = '<div class="gcards">' +
-      games.map(gameCardHtml).join('') + '</div>';
+      orderGames(games, 'rl-order-gcards').map(gameCardHtml).join('') + '</div>';
+    bindGcardsSort();
   }
   renderHeatmap(d);
 }
@@ -4740,7 +4770,7 @@ function gameCardHtml(g){
     ((live && live.finished === false) || (today && today.known && !today.finished)) &&
     new Date().getHours() >= 18;
 
-  return '<div class="card gcard" style="--gc:' + gameDotColor(gid) + '" data-tip="' + escHtml(tip) + '">' +
+  return '<div class="card gcard" style="--gc:' + gameDotColor(gid) + '" data-sort-id="' + escHtml(gid) + '" data-tip="' + escHtml(tip) + '">' +
     '<div class="gcard-head">' + gameIconHtml(gid) +
       '<div class="gcard-name"><b>' + escHtml(gameBaseName(g)) + '</b></div>' +
       '<span class="gcard-today" style="flex:none">' + badge + '</span>' +

@@ -1,0 +1,59 @@
+# -*- coding: utf-8 -*-
+"""批 D UI 改动守卫（2026-11-26）。
+
+覆盖：
+  D6a 日常概览游戏卡可拖动：三处渲染点用 orderGames 应用顺序、卡片带 data-sort-id
+  D6b 自定义提醒行可拖动：rl-order-dailies 键 + drag-handle
+  D8  实时体力卡可拖动 + 同步确认弹窗 rl-order-live / sync-order-modal
+
+用法：python tests/rl_test_batchD_ui.py    （0 = 通过）
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent.parent
+APP = (BASE / "ui" / "app.js").read_text(encoding="utf-8")
+HTML = (BASE / "ui" / "index.html").read_text(encoding="utf-8")
+CSS = (BASE / "ui" / "style.css").read_text(encoding="utf-8")
+
+PASS = 0
+FAIL = 0
+
+
+def check(name, ok, detail=""):
+    global PASS, FAIL
+    if ok:
+        PASS += 1
+        print(f"  PASS  {name}")
+    else:
+        FAIL += 1
+        print(f"  FAIL  {name}" + (f"  {detail}" if detail else ""))
+
+
+def run(stage=2):
+    # ---------- Task2 日常卡 ----------
+    check('D6a 顺序 helper orderGames 存在', 'function orderGames' in APP)
+    check('D6a 日常卡顺序键 rl-order-gcards', 'rl-order-gcards' in APP)
+    check('D6a 卡片带 data-sort-id', 'data-sort-id="' in APP)
+    check('D6a 重绘后重新绑定 makeSortable', 'bindGcardsSort' in APP)
+    import re
+    check('D6a .gcard 光标 grab', bool(re.search(r'\.gcard\{[^}]*cursor:grab', CSS)))
+
+    if stage >= 3:
+        # ---------- Task3 提醒行 ----------
+        check('D6b 提醒行顺序键 rl-order-dailies', 'rl-order-dailies' in APP)
+        check('D6b 提醒行拖拽手柄 drag-handle', 'drag-handle' in APP)
+
+    if stage >= 4:
+        # ---------- Task4 实时卡 ----------
+        check('D8 实时卡顺序键 rl-order-live', 'rl-order-live' in APP)
+        check('D8 同步确认弹窗 sync-order-modal', 'id="sync-order-modal"' in HTML)
+
+
+if __name__ == '__main__':
+    import sys
+    stage = int(sys.argv[1]) if len(sys.argv) > 1 else 2
+    run(stage)
+    print(f"\nPASS {PASS} / FAIL {FAIL} (stage {stage})")
+    raise SystemExit(1 if FAIL else 0)

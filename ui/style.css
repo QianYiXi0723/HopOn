@@ -1123,7 +1123,7 @@
   .gcards{display:grid;
           grid-template-columns:repeat(auto-fill, minmax(420px, 1fr));
           gap:16px;align-content:start}
-  .gcard{border-radius:8px;padding:16px 16px;min-width:0;
+  .gcard{border-radius:8px;padding:16px 16px;min-width:0;cursor:grab;
          display:flex;flex-direction:column;gap:8px;
          background:var(--bg-raise);box-shadow:var(--card-shadow);
          transition:box-shadow .2s ease, background-color .2s ease}
