@@ -371,6 +371,48 @@ def save_last_run(state: Dict[str, Any]) -> None:
         logger.warning("写 %s 失败，本轮防重复记录可能丢失", LAST_RUN_FILE.name)
 
 
+def load_weekly_reminder_state() -> Dict[str, Any]:
+    """周常统一提醒去重账本（#2 2026-11-27），独立于 .last_run / .last_weekly。"""
+    try:
+        data = json.loads(WEEKLY_REMINDER_STATE_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("fired"), dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"fired": {}}
+
+
+def save_weekly_reminder_state(state: Dict[str, Any]) -> None:
+    ensure_dirs()
+    fired = state.setdefault("fired", {})
+    if len(fired) > LAST_RUN_KEEP:
+        keep = sorted(fired.items(), key=lambda kv: str(kv[1]))[-LAST_RUN_KEEP:]
+        state["fired"] = dict(keep)
+    tmp = WEEKLY_REMINDER_STATE_FILE.with_name(WEEKLY_REMINDER_STATE_FILE.name + ".tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(state, ensure_ascii=False, indent=2) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, WEEKLY_REMINDER_STATE_FILE)
+    except OSError:
+        logger.warning("写 %s 失败，周常提醒去重记录可能丢失", WEEKLY_REMINDER_STATE_FILE.name)
+
+
+def weekly_reminder_due(
+    now: datetime,
+    times: Optional[List[str]],
+    state: Optional[Dict[str, Any]],
+    tolerance: int,
+    catch_up_minutes: int,
+) -> List[Tuple[str, int]]:
+    """周常统一提醒槽位判定（#2 2026-11-27）：复用 pending_slots 的时间窗逻辑，
+    槽位键加 |weekly 后缀与巡检/周报账本彻底隔离。纯函数，测试注入 now+state。"""
+    raw = pending_slots(now, list(times or []), {}, tolerance, catch_up_minutes)
+    fired = (state or {}).get("fired") or {}
+    return [(k + "|weekly", delta) for k, delta in raw if (k + "|weekly") not in fired]
+
+
 def _coerce_bool(raw: Any, fallback: bool) -> bool:
     """把配置里的「像布尔」的值收敛成真布尔；拿不准就用 fallback。
 
@@ -1239,6 +1281,46 @@ def _check_manual_dailies() -> None:
             logger.warning("手动打卡推送异常（下个 tick 重试）：%s", exc)
 
 
+def _check_weekly_reminder() -> None:
+    """周常统一提醒（#2 2026-11-27）：到点推一句「该清周常了」，无游戏数据依赖。
+    默认关闭；独立多时间点、独立 state 键；免打扰窗内跳过不落 state（窗后补发）。
+    """
+    from core.config import load_config
+
+    config = load_config(CONFIG_PATH)
+    if not getattr(config, "weekly_reminder_enabled", False):
+        return
+    times = list(getattr(config, "weekly_reminder_times", []) or [])
+    if not times:
+        return
+    if _quiet_now(config.push):
+        return
+    state = load_weekly_reminder_state()
+    due = weekly_reminder_due(
+        datetime.now(), times, state, SLOT_TOLERANCE,
+        read_catch_up_minutes() if config.catch_up_enabled else 0)
+    if not due:
+        return
+    try:
+        from core.notifier import build_notifiers, push_all
+
+        notifiers = build_notifiers(config.push)
+        results = push_all(notifiers, "周常提醒", weekly_body(), dry_run=False) if notifiers else []
+        attempts = [r for r in results
+                    if r.channel != "toast" and not getattr(r, "skipped", False)]
+        pushed = (any(r.ok for r in attempts) if attempts
+                  else any(r.ok for r in results))
+        if pushed:
+            for slot, _ in due:
+                state.setdefault("fired", {})[slot] = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+            save_weekly_reminder_state(state)
+            logger.info("周常统一提醒已推（%d 个时间点）", len(due))
+        else:
+            logger.warning("周常提醒推送未成功（下个 tick 重试）")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("周常提醒推送异常（下个 tick 重试）：%s", exc)
+
+
 def _loop(stop_event: threading.Event) -> None:
     logger.info("轮询线程已启动，间隔 %d 秒", TICK_SECONDS)
     while not stop_event.is_set():
@@ -1258,6 +1340,10 @@ def _loop(stop_event: threading.Event) -> None:
             _check_manual_dailies()   # 手动打卡独立时刻提醒（只早不迟）
         except Exception:  # noqa: BLE001 - 打卡炸了不许弄死轮询线程
             logger.exception("手动打卡独立提醒异常（已忽略，继续运行）")
+        try:
+            _check_weekly_reminder()   # 周常统一提醒（#2，默认关闭、独立时间点）
+        except Exception:  # noqa: BLE001 - 周常提醒炸了不许弄死轮询线程
+            logger.exception("周常统一提醒异常（已忽略，继续运行）")
         try:
             _check_resin_watch()  # ⭐ 回满即推：预测到点触发复核巡检
         except Exception:  # noqa: BLE001 - watcher 炸了不许弄死轮询线程
