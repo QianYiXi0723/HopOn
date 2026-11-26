@@ -3805,6 +3805,13 @@ function actCardHtml(it, isHero, heroSlim){
   const memberTip = (it.merged && it.merged.length > 1)
     ? ' data-tip="同止成员：' + escHtml(it.merged.join(' · ')) + '"'
     : '';
+  /* #12：始末时间默认折叠，只留后端算好的倒计时；点倒计时才展开起止 */
+  const startsEnds = '<div class="act-time t-detailed ' + timeCls + '">始 ' +
+    (st || '时间待定') + (en ? ' · 止 ' + en : '') + '</div>';
+  const cdHtml = it.countdown
+    ? '<button type="button" class="act-cd act-cd-toggle ' + cdCls +
+      '" title="点击看起止时间">' + escHtml(it.countdown) + '</button>'
+    : '<div class="act-cd ' + cdCls + '">' + escHtml(it.countdown || '') + '</div>';
   return '<div class="card acard' + (isHero && !heroSlim ? ' hero' : '') + '"' +
     actUrgencyAttr(it, isHero) + ' data-id="' + id + '"' + memberTip +
     ' style="--gc:' + (it.cross_game ? 'var(--brand)' : gameDotColor(it.game)) + '">' +
@@ -3820,9 +3827,7 @@ function actCardHtml(it, isHero, heroSlim){
           ' title="展开/收起成员列表，可分别删除">等 ' + it.merged.length + ' 项</button>' +
           mergedList + '</span></span>'
         : escHtml(it.title)) + '</span>' + reward + '</div>' +
-    '<div class="act-time ' + timeCls + '">始 ' + (st || '时间待定') +
-      (en ? ' · 止 ' + en : '') + '</div>' +
-    '<div class="act-cd ' + cdCls + '">' + escHtml(it.countdown || '') + '</div>' +
+    cdHtml + startsEnds +
     tierBadge +
     prog +
     '</div>';
