@@ -1355,6 +1355,9 @@ def schedule_status() -> Dict[str, Any]:
     return {
         "ok": True,
         "times": times,
+        "weekly_reminder_enabled": _normalize_bool(
+            app.get("weekly_reminder_enabled"), False),
+        "weekly_reminder_times": [str(t) for t in (app.get("weekly_reminder_times") or [])],
         "today_next": today_next,
         "catch_up_minutes": _normalize_catch_up(app.get("catch_up_minutes")),
         "catch_up_enabled": _normalize_bool(app.get("catch_up_enabled"), True),
@@ -2377,6 +2380,23 @@ def save_schedule(times: Any) -> Dict[str, Any]:
     result = schedule_status()
     result["message"] = f"已保存 {len(normalized)} 个时间点"
     logger.info("时间点已更新：%s", "、".join(normalized))
+    return result
+
+
+def save_weekly_reminder(enabled: Any, times: Any) -> Dict[str, Any]:
+    """保存周常统一提醒（#2 2026-11-27）：开关默认关闭、时间点≤5。"""
+    from core.config import parse_config, _parse_weekly_reminder_times
+
+    normalized = _parse_weekly_reminder_times(times)
+    raw = load_raw_config()
+    if not isinstance(raw.get("app"), dict):
+        raw["app"] = {}
+    raw["app"]["weekly_reminder_enabled"] = _normalize_bool(enabled, False)
+    raw["app"]["weekly_reminder_times"] = normalized
+    parse_config(raw, source=CONFIG_PATH)   # 写盘前复检，不写坏 config
+    save_raw_config(raw)
+    result = schedule_status()
+    result["message"] = f"周常提醒已保存（{len(normalized)} 个时间点）"
     return result
 
 
@@ -4016,7 +4036,12 @@ class Handler(BaseHTTPRequestHandler):
             payload = self._read_json_body()
             if payload is not None:
                 try:
-                    self._json(save_schedule(payload.get("times")))
+                    if "weekly_reminder_times" in payload:
+                        self._json(save_weekly_reminder(
+                            payload.get("weekly_reminder_enabled"),
+                            payload.get("weekly_reminder_times")))
+                    else:
+                        self._json(save_schedule(payload.get("times")))
                 except ValueError as exc:
                     self._json({"ok": False, "message": str(exc)}, 400)
                 except Exception as exc:  # noqa: BLE001

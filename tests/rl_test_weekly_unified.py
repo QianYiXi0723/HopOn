@@ -1,0 +1,78 @@
+# -*- coding: utf-8 -*-
+"""周常统一提醒守卫（2026-11-27 #2）。
+
+用法：python tests/rl_test_weekly_unified.py    （0 = 通过）
+"""
+from __future__ import annotations
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core import config as cfg
+import daemon as D
+
+PASS = 0
+FAIL = 0
+
+
+def check(name, ok):
+    global PASS, FAIL
+    if ok:
+        PASS += 1
+        print(f"  PASS  {name}")
+    else:
+        FAIL += 1
+        print(f"  FAIL  {name}")
+
+
+def run():
+    # ---- Task 1: 文案纯函数 + 配置默认/解析 ----
+    check('test_weekly_body', hasattr(D, 'weekly_body') and D.weekly_body() == '该清周常了。')
+    c = cfg.parse_config({"app": {}})
+    check('test_default_off',
+          getattr(c, 'weekly_reminder_enabled', None) is False and
+          getattr(c, 'weekly_reminder_times', None) == [])
+    parse = getattr(cfg, '_parse_weekly_reminder_times', None)
+    check('test_parse_times_exists', parse is not None)
+    if parse:
+        check('test_parse_times_ok', parse(['08:30', '20:00', '08:30']) == ['08:30', '20:00'])
+        try:
+            parse(['99:99'])
+            check('test_parse_times_invalid', False)
+        except cfg.ConfigError:
+            check('test_parse_times_invalid', True)
+        try:
+            parse([f'{h:02d}:00' for h in range(10)])
+            check('test_parse_times_max5', False)
+        except cfg.ConfigError:
+            check('test_parse_times_max5', True)
+
+    # ---- Task 2: daemon 独立时间点调度 ----
+    from datetime import datetime
+    check('test_weekly_due_exists', hasattr(D, 'weekly_reminder_due'))
+    if hasattr(D, 'weekly_reminder_due'):
+        now = datetime(2026, 11, 27, 8, 30, 0)
+        r = D.weekly_reminder_due(now, ['08:30'], {}, D.SLOT_TOLERANCE, 180)
+        check('test_due_on_time', len(r) == 1)
+        slot = r[0][0] if r else ''
+        r2 = D.weekly_reminder_due(now, ['08:30'], {'fired': {slot: 1}}, D.SLOT_TOLERANCE, 180)
+        check('test_no_duplicate', len(r2) == 0)
+        late = datetime(2026, 11, 27, 12, 0, 0)
+        check('test_too_late', len(D.weekly_reminder_due(late, ['08:30'], {}, D.SLOT_TOLERANCE, 5)) == 0)
+
+    # ---- Task 3: analyzer 随日常字段 ----
+    from core.analyzer import DailyReport
+    check('test_analyzer_weekly_line', 'weekly_line' in getattr(DailyReport, '__dataclass_fields__', {}))
+
+    # ---- Task 4: UI 静态守卫 ----
+    base = Path(__file__).resolve().parent.parent
+    html = (base / 'ui' / 'index.html').read_text(encoding='utf-8')
+    js = (base / 'ui' / 'app.js').read_text(encoding='utf-8')
+    check('test_ui_weekly_drawer', 'id="acc-weekly"' in html and 'weekly-toggle' in html)
+    check('test_ui_weekly_render', 'weekly_reminder_times' in js)
+
+
+if __name__ == '__main__':
+    run()
+    print(f"\n[结论] {PASS}/{PASS + FAIL} 通过")
+    raise SystemExit(1 if FAIL else 0)

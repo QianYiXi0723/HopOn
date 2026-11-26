@@ -770,6 +770,28 @@
             </div>
           </details>
 
+          <details class="set-item" id="acc-weekly">
+            <summary class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-clock"/></svg></i>
+                <span class="set-txt"><b>周常提醒<span class="q" data-tip="到设定时间点推一句「该清周常了」，不按游戏实际完成情况判断；默认关闭"></span></b></span>
+              </span>
+              <span class="set-sum" id="sum-weekly">已关闭</span>
+              <span class="set-end"></span>
+            </summary>
+            <div class="set-body">
+              <div class="set-item set-item--flat" style="margin-bottom:8px">
+                <div class="set-head"><span class="set-lead"><span class="set-txt"><b>开启周常提醒</b></span></span>
+                  <span class="set-end"><label class="toggle"><input type="checkbox" id="weekly-toggle"><i></i></label></span></div>
+              </div>
+              <div class="hint">提醒时刻（最多 5 个，可留空=只随日常推送带一句）：</div>
+              <div class="chips" id="weekly-times"></div>
+              <div class="row3 has-spin">
+                <input type="time" id="weekly-new-time" value="20:00" step="60">
+                <button id="weekly-time-add" class="btn">添加</button>
+              </div>
+            </div>
+          </details>
+
           </div><!-- /rule-list -->
       </div><!-- /card__body -->
     </section>

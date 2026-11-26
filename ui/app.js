@@ -1614,6 +1614,22 @@ function renderSchedule(d, force){
         '<button title="删除" data-remove="' + t + '">×</button></span>';
     }).join('');
   }
+  /* 周常统一提醒（#2 2026-11-27）：开关状态 + 独立时刻列表 */
+  const wToggle = document.getElementById('weekly-toggle');
+  const wSum = document.getElementById('sum-weekly');
+  const wTimes = d.weekly_reminder_times || [];
+  if (wToggle) wToggle.checked = !!d.weekly_reminder_enabled;
+  if (wSum) wSum.textContent = d.weekly_reminder_enabled ? '已开启' : '已关闭';
+  const wBox = document.getElementById('weekly-times');
+  if (wBox) {
+    wBox.innerHTML = wTimes.length
+      ? wTimes.map(function(t){
+          return '<span class="chip">' +
+            '<span class="chip-time">' + t + '</span>' +
+            '<button title="删除" data-weekly-remove="' + t + '">×</button></span>';
+        }).join('')
+      : '<span class="chip empty">留空=只随日常推送</span>';
+  }
   /* cron-job.org「next runs」范式：今天还剩哪几轮由服务端算好带来
      （today_next，服务器时钟口径）；字段缺失（后端未换血）时静默隐藏 */
   const tn = document.getElementById('today-next');
@@ -2647,6 +2663,25 @@ async function saveTimes(times){
   }
 }
 
+async function saveWeekly(){
+  const enabled = !!(document.getElementById('weekly-toggle') || {}).checked;
+  const times = [...document.querySelectorAll('#weekly-times .chip-time')]
+    .map(function(el){ return el.textContent.trim(); })
+    .filter(function(t){ return /^\d{1,2}:\d{2}$/.test(t); });
+  try {
+    const d = await postJSON('/api/schedule', {
+      weekly_reminder_enabled: enabled, weekly_reminder_times: times
+    });
+    if (!d.ok) { toast(d.message || '保存失败', true); return false; }
+    renderSchedule(d, true);
+    toast(d.message || '已保存');
+    return true;
+  } catch (e) {
+    toast('保存失败：' + e, true);
+    return false;
+  }
+}
+
 async function addTime(){
   const input = document.getElementById('d-new-time');
   const value = (input.value || '').trim();
@@ -2674,6 +2709,40 @@ document.getElementById('d-times').addEventListener('click', async function(e){
 });
 
 document.getElementById('btn-add-time').addEventListener('click', addTime);
+/* 周常统一提醒（#2 2026-11-27）：开关/添加/删除都走 saveWeekly 一条链路 */
+(function(){
+  const toggle = document.getElementById('weekly-toggle');
+  const addBtn = document.getElementById('weekly-time-add');
+  const box = document.getElementById('weekly-times');
+  if (toggle) toggle.addEventListener('change', saveWeekly);
+  if (addBtn) addBtn.addEventListener('click', async function(){
+    const input = document.getElementById('weekly-new-time');
+    const value = (input.value || '').trim();
+    if (!value) { toast('请先选择时间', true); return; }
+    const cur = [...document.querySelectorAll('#weekly-times .chip-time')]
+      .map(function(el){ return el.textContent.trim(); });
+    if (cur.length >= 5) { toast('最多 5 个提醒时刻', true); return; }
+    if (cur.indexOf(value) >= 0) { toast('这个时间点已经有了', true); return; }
+    const enabled = !!toggle?.checked;
+    const d = await postJSON('/api/schedule', {
+      weekly_reminder_enabled: enabled, weekly_reminder_times: cur.concat([value])
+    });
+    if (d.ok) { renderSchedule(d, true); toast(d.message || '已添加'); }
+    else toast(d.message || '保存失败', true);
+  });
+  if (box) box.addEventListener('click', async function(e){
+    const del = e.target.closest('[data-weekly-remove]');
+    if (!del) return;
+    const cur = [...document.querySelectorAll('#weekly-times .chip-time')]
+      .map(function(el){ return el.textContent.trim(); });
+    const d = await postJSON('/api/schedule', {
+      weekly_reminder_enabled: !!(toggle && toggle.checked),
+      weekly_reminder_times: cur.filter(function(t){ return t !== del.dataset.weeklyRemove; })
+    });
+    if (d.ok) { renderSchedule(d, true); toast(d.message || '已删除'); }
+    else toast(d.message || '保存失败', true);
+  });
+})();
 /* 时间轴点击落点：点击位置换算成分钟（0–1439，四舍五入到整分），
    写入时间输入框后调 addTime() —— 与「添加」按钮共用同一条去重 + 保存链路，
    点在已有圆点上会得到「这个时间点已经有了」提示，不会误删。 */
