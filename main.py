@@ -945,6 +945,28 @@ def run_once(config: AppConfig, dry_run: bool = False, quiet_push: bool = False)
         except Exception as exc:  # noqa: BLE001 - 手动打卡坏了不影响本轮检查
             logger.warning("读取手动打卡失败（不影响本轮检查）：%s", exc)
 
+    # 1.8) 周常统一提醒随日常推送带一句（#2 2026-11-27）：每天一次，
+    #      撞独立时间点则跳过（独立点已推完整一句，避免同刻双推）。默认关闭。
+    weekly_line = False
+    if getattr(config, "weekly_reminder_enabled", False):
+        try:
+            from datetime import datetime as _dt
+            from pathlib import Path as _Path
+            from daemon import load_weekly_reminder_state, save_weekly_reminder_state
+
+            today = _dt.now().strftime("%Y-%m-%d")
+            daily_key = "weekly|daily|" + today
+            wstate = load_weekly_reminder_state()
+            fired = wstate.setdefault("fired", {})
+            # 撞点：今天任一独立时间点已推过 → 随日常不再重复
+            collided = any(k.startswith(today + " ") and k.endswith("|weekly") for k in fired)
+            if daily_key not in fired and not collided:
+                weekly_line = True
+                fired[daily_key] = _dt.now().strftime("%Y-%m-%dT%H:%M:%S")
+                save_weekly_reminder_state(wstate)
+        except Exception as exc:  # noqa: BLE001 - 周常提醒坏了不影响本轮检查
+            logger.warning("周常提醒随日常判定失败（不影响本轮检查）：%s", exc)
+
     # 2) 判断（体力溢出预警复用本轮查询结果，不额外发请求）
     report = build_report(
         statuses, config.resource_thresholds,
@@ -952,6 +974,7 @@ def run_once(config: AppConfig, dry_run: bool = False, quiet_push: bool = False)
         activity_start_alerts=activity_start_alerts,
         manual_lines=manual_lines,
         manual_finished=manual_finished,
+        weekly_line=weekly_line,
     )
     # 2.1) 体力回满预测：写进 watch 文件（daemon tick 预测到点 → 复核巡检）。
     #      必须放在 build_report 之后——第二轮实参是「本轮已到预警阈值的游戏」，
