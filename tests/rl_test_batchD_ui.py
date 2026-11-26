@@ -95,6 +95,12 @@ def run(stage=2):
         check('M3 confirmSyncNo 写统一键', "saveOrder('rl-order-overview'" in no_block)
         check('M4 getOverviewOrder 为纯函数（首渲染不固化半批顺序）',
               "saveOrder('rl-order-overview'" not in APP[APP.find('function getOverviewOrder'):APP.find('function reorderSwap')])
+        # F-review #1: pointer capture 不能吞掉卡内按钮（打卡）的 click
+        check('FR1 _onDown 豁免交互元素',
+              "e.target.closest('button, input, a, select, textarea')" in APP)
+        # F-review #2: renderLive 重绘前跳过（弹窗打开/拖动中/顺序一致）
+        check('FR2 renderLive 重绘有守卫',
+              "if (!syncOpen && !document.body.classList.contains('rl-dragging')) renderOverview();" in APP)
 
 
 if __name__ == '__main__':

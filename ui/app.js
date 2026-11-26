@@ -2979,6 +2979,9 @@ function makeSortable(container, opts){
   }
   var _onDown = function(e){
     if (e.button !== 0) return;
+    // 交互元素（按钮/勾选框/链接）不发起拖拽：setPointerCapture 会把 click 的 target
+    // 重定向到容器，吞掉卡内按钮（如自定义卡打卡 .dl-toggle）的点击
+    if (e.target.closest('button, input, a, select, textarea')) return;
     // 有 handle 时只认手柄起点（行内有按钮/勾选框，防误触）；无 handle 则整卡可拖
     if (opts.handle && !e.target.closest(opts.handle)) return;
     const el = e.target.closest('[data-sort-id]');
@@ -3585,8 +3588,11 @@ function renderLive(d){
     hint.textContent = '查询时间 ' + (d.generated_at || '-') +
       (d.cached ? (d.stale ? '（历史缓存 · 点「刷新」获取实时）' : '（45 秒内缓存）') : '');
   }
-  // 实时数据到手后重绘合并概览（游戏卡体力行更新；renderOverview 自带 null-safe）
-  renderOverview();
+  // 实时数据到手后重绘合并概览（游戏卡体力行更新）。
+  // 弹窗待确认 / 正在拖动时跳过：否则后台轮询重绘会把待提交的新顺序弹回旧序（reviewer #2）
+  const syncOpen = document.getElementById('sync-order-modal') &&
+                   !document.getElementById('sync-order-modal').hidden;
+  if (!syncOpen && !document.body.classList.contains('rl-dragging')) renderOverview();
   bindLiveSort();
   renderKpiResin(d);
   /* 实时结果一到手就重算「今日完成」KPI：live 说已完成的立刻计入，
