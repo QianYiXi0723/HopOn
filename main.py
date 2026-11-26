@@ -948,18 +948,27 @@ def run_once(config: AppConfig, dry_run: bool = False, quiet_push: bool = False)
     # 1.8) 周常统一提醒随日常推送带一句（#2 2026-11-27）：每天一次，
     #      撞独立时间点则跳过（独立点已推完整一句，避免同刻双推）。默认关闭。
     weekly_line = False
-    if getattr(config, "weekly_reminder_enabled", False):
+    # quiet_push（03:50 日界前落盘）不推任何消息——绝不烧掉当天的日常 token，
+    # 否则真正会推送的 08:30/20:30 轮次再也带不上这句（review 2026-11-27 修）
+    if getattr(config, "weekly_reminder_enabled", False) and not quiet_push:
         try:
             from datetime import datetime as _dt
             from pathlib import Path as _Path
             from daemon import load_weekly_reminder_state, save_weekly_reminder_state
 
-            today = _dt.now().strftime("%Y-%m-%d")
+            now_dt = _dt.now()
+            today = now_dt.strftime("%Y-%m-%d")
+            now_hm = f"{now_dt.hour:02d}:{now_dt.minute:02d}"
             daily_key = "weekly|daily|" + today
             wstate = load_weekly_reminder_state()
             fired = wstate.setdefault("fired", {})
-            # 撞点：今天任一独立时间点已推过 → 随日常不再重复
-            collided = any(k.startswith(today + " ") and k.endswith("|weekly") for k in fired)
+            # 撞点前瞻：本次日常时刻若与任一独立点同刻，让独立点去推、日常跳过。
+            # 不能只读已 fired 的 state——_loop 里 _tick（日常）先于 _check_weekly_reminder
+            # （独立点）执行，同刻时独立点还没写 state，只读 state 会双推。
+            collide_with_times = now_hm in [
+                str(t).strip() for t in getattr(config, "weekly_reminder_times", []) or []]
+            collided = collide_with_times or any(
+                k.startswith(today + " ") and k.endswith("|weekly") for k in fired)
             if daily_key not in fired and not collided:
                 weekly_line = True
                 fired[daily_key] = _dt.now().strftime("%Y-%m-%dT%H:%M:%S")

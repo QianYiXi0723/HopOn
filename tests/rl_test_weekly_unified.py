@@ -71,6 +71,12 @@ def run():
     check('test_ui_weekly_drawer', 'id="acc-weekly"' in html and 'weekly-toggle' in html)
     check('test_ui_weekly_render', 'weekly_reminder_times' in js)
 
+    # ---- Final review 修复：quiet_push 门卫 + 前瞻撞点 ----
+    main_src = (base / 'main.py').read_text(encoding='utf-8')
+    seg = main_src[main_src.find('# 1.8) 周常统一提醒'):main_src.find('# 2) 判断')]
+    check('test_quiet_push_guard', 'if getattr(config, "weekly_reminder_enabled", False) and not quiet_push:' in seg)
+    check('test_collision_lookahead', 'weekly_reminder_times' in seg and 'now_hm' in seg)
+
 
 if __name__ == '__main__':
     run()
