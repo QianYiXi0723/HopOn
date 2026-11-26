@@ -2880,6 +2880,149 @@ function rlSelect(t){
   });
 })();
 
+/* ========================================================================
+ * 卡片拖拽排序（2026-11-26，优化清单 #6/#8）
+ * 顺序存 localStorage（rl-order-*），不碰后端数据契约。
+ * 复用上面标尺圆点的 pointer 范式：阈值防误触、setPointerCapture、
+ * Esc/pointercancel 回滚、松手才提交最终顺序。
+ * 位置抽象成一维 id 数组；网格用 swap、单列列表用 shift。
+ * ======================================================================== */
+
+/* 读顺序：过滤已不存在的 id（账号解绑），新出现的 id 按 validIds 默认序补齐 */
+function loadOrder(key, validIds){
+  let raw;
+  try { raw = JSON.parse(localStorage.getItem(key) || '[]'); }
+  catch (e) { raw = []; }
+  if (!Array.isArray(raw)) raw = [];
+  const valid = new Set(validIds);
+  const seen = new Set();
+  const out = [];
+  raw.forEach(function(id){
+    if (valid.has(id) && !seen.has(id)) { out.push(id); seen.add(id); }
+  });
+  validIds.forEach(function(id){ if (!seen.has(id)) out.push(id); });
+  return out;
+}
+
+function saveOrder(key, idArray){
+  try { localStorage.setItem(key, JSON.stringify(idArray)); } catch (e) {}
+}
+
+function reorderSwap(ids, from, to){
+  const out = ids.slice();
+  if (from === to || from < 0 || to < 0 || from >= out.length || to >= out.length) return out;
+  const t = out[from]; out[from] = out[to]; out[to] = t;
+  return out;
+}
+
+function reorderShift(ids, from, to){
+  const out = ids.slice();
+  if (from === to || from < 0 || to < 0 || from >= out.length || to >= out.length) return out;
+  const m = out.splice(from, 1)[0];
+  out.splice(to, 0, m);
+  return out;
+}
+
+var _rlSortables = [];
+/* 把 container 的直接子项变成可拖拽。
+   opts = { items: ()=>[{id,el}], key, mode:'swap'|'shift', onCommit:(ids,key)=>void }
+   拖动中 makeSortable 自己用 appendChild 移动 DOM 节点（不销毁、pointer capture 不丢），
+   松手时按 DOM 当前顺序读 id 数组提交；Esc/pointercancel 回滚到起始顺序、不提交。
+   容器子项需带 data-sort-id 属性（与 items() 的 id 对应）。 */
+function makeSortable(container, opts){
+  if (!container) return { destroy: function(){} };
+  const THRESH = 6;   // px，防点击误判成拖动
+  let st = null;
+  function idEls(){   // id -> el 映射（每次现取，节点对象稳定）
+    const m = {};
+    (opts.items() || []).forEach(function(it){ if (it && it.el) m[it.id] = it.el; });
+    return m;
+  }
+  function idsFromDom(){
+    return Array.prototype.slice.call(container.querySelectorAll('[data-sort-id]'))
+      .map(function(el){ return el.getAttribute('data-sort-id'); });
+  }
+  function place(ids, map){
+    // appendChild 把已有节点移到末尾，按目标顺序依次 append 即完成重排；不销毁节点
+    ids.forEach(function(id){ if (map[id]) container.appendChild(map[id]); });
+  }
+  function cleanup(){
+    if (!st) return;
+    try { container.releasePointerCapture(st.pointerId); } catch (e) {}
+    (st.ids || []).forEach(function(id){ if (st.map[id]) st.map[id].classList.remove('is-dragging'); });
+    st = null;
+    document.body.classList.remove('rl-sorting');
+  }
+  var _onDown = function(e){
+    if (e.button !== 0) return;
+    const el = e.target.closest('[data-sort-id]');
+    if (!el || !container.contains(el)) return;
+    const map = idEls();
+    const id = el.getAttribute('data-sort-id');
+    if (!map[id]) return;
+    st = { pointerId: e.pointerId, id: id, x0: e.clientX, y0: e.clientY,
+           moved: false, map: map, ids: idsFromDom(), start: idsFromDom() };
+    try { container.setPointerCapture(e.pointerId); } catch (err) {}
+  };
+  var _onMove = function(e){
+    if (!st) return;
+    if (!st.moved) {
+      if (Math.abs(e.clientX - st.x0) < THRESH && Math.abs(e.clientY - st.y0) < THRESH) return;
+      st.moved = true;
+      document.body.classList.add('rl-sorting');
+      if (st.map[st.id]) st.map[st.id].classList.add('is-dragging');
+    }
+    const ids = idsFromDom();
+    let from = ids.indexOf(st.id);
+    if (from < 0) return;
+    let to = from;
+    const all = Array.prototype.slice.call(container.querySelectorAll('[data-sort-id]'));
+    for (let i = 0; i < all.length; i++) {
+      const r = all[i].getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+        to = i; break;
+      }
+    }
+    if (to !== from) {
+      const next = (opts.mode === 'shift') ? reorderShift(ids, from, to) : reorderSwap(ids, from, to);
+      place(next, st.map);   // 原地重排，节点不销毁
+      st.ids = next;
+    }
+  };
+  var _finish = function(commit){
+    if (!st) return;
+    const moved = st.moved, finalIds = st.ids.slice(), startIds = st.start.slice();
+    cleanup();
+    if (!moved || !commit) {
+      if (!commit) place(startIds, idEls());   // Esc/cancel：回滚到拖动前顺序
+      return;
+    }
+    if (finalIds.join('\u0000') !== startIds.join('\u0000') && opts.onCommit) {
+      opts.onCommit(finalIds, opts.key);
+    }
+  };
+  var _onUp = function(){ _finish(true); };
+  var _onCancel = function(){ _finish(false); };
+  var _onKey = function(e){
+    if (st && st.moved && e.key === 'Escape') { e.preventDefault(); _finish(false); }
+  };
+  container.addEventListener('pointerdown', _onDown);
+  container.addEventListener('pointermove', _onMove);
+  container.addEventListener('pointerup', _onUp);
+  container.addEventListener('pointercancel', _onCancel);
+  window.addEventListener('keydown', _onKey);
+  const api = { destroy: function(){
+    container.removeEventListener('pointerdown', _onDown);
+    container.removeEventListener('pointermove', _onMove);
+    container.removeEventListener('pointerup', _onUp);
+    container.removeEventListener('pointercancel', _onCancel);
+    window.removeEventListener('keydown', _onKey);
+    cleanup();
+  }};
+  _rlSortables.push(api);
+  return api;
+}
+
 /* ▲▼ 微调：有选中点 → 改库；没选中 → 只改输入框 */
 let rlMoveTimer = null;
 /* 立即落库：拖动松手走这条，0 延迟 */
