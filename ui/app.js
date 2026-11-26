@@ -2911,21 +2911,21 @@ function saveOrder(key, idArray){
   try { localStorage.setItem(key, JSON.stringify(idArray)); } catch (e) {}
 }
 
-/* 合并网格的统一顺序：游戏id与cd-自定义id混排。首次无新键时从老 rl-order-gcards 迁移。 */
+/* 合并网格的统一顺序（纯函数，不写 localStorage——首渲染两批数据可能只到一批，
+   若此时固化半批顺序会导致「谁先到谁在前」的不稳定默认序）。顺序只在用户拖动时由 onCommit 落盘。 */
 function getOverviewOrder(gameIds, dailyIds){
-  const valid = (gameIds || []).concat(dailyIds || []);
+  gameIds = gameIds || []; dailyIds = dailyIds || [];
+  const valid = gameIds.concat(dailyIds);   // 默认序：游戏在前、自定义在后（稳定）
   let raw;
   try { raw = JSON.parse(localStorage.getItem('rl-order-overview') || 'null'); }
   catch (e) { raw = null; }
   if (!Array.isArray(raw)) {
-    // 迁移：老游戏顺序在前，自定义卡按配置顺序追加末尾
+    // 未拖过：老 rl-order-gcards 顺序（若有）优先，其余按默认序
     let old;
     try { old = JSON.parse(localStorage.getItem('rl-order-gcards') || '[]'); }
     catch (e) { old = []; }
     if (!Array.isArray(old)) old = [];
-    raw = old.filter(function(id){ return gameIds.indexOf(id) >= 0; })
-      .concat(dailyIds || []);
-    saveOrder('rl-order-overview', raw);
+    raw = old.filter(function(id){ return gameIds.indexOf(id) >= 0; }).concat(valid);
   }
   const validSet = new Set(valid), seen = new Set(), out = [];
   raw.forEach(function(id){ if (validSet.has(id) && !seen.has(id)) { out.push(id); seen.add(id); } });

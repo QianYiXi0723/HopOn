@@ -90,8 +90,11 @@ def run(stage=2):
         check('M2 点击委托改 document 级', 'manualGroupEl' not in APP and "document.addEventListener('click'" in APP)
         check('M3 2A 过滤游戏id函数 gameIdsOf', 'function gameIdsOf' in APP)
         yes_block = APP[APP.find('function confirmSyncYes'):APP.find('function confirmSyncNo')]
+        no_block = APP[APP.find('function confirmSyncNo'):APP.find('function cancelSyncOrder')]
         check('M3 confirmSyncYes 用 gameIdsOf', 'gameIdsOf(ids)' in yes_block)
-        check('M3 confirmSyncNo 写统一键', "saveOrder('rl-order-overview'" in APP)
+        check('M3 confirmSyncNo 写统一键', "saveOrder('rl-order-overview'" in no_block)
+        check('M4 getOverviewOrder 为纯函数（首渲染不固化半批顺序）',
+              "saveOrder('rl-order-overview'" not in APP[APP.find('function getOverviewOrder'):APP.find('function reorderSwap')])
 
 
 if __name__ == '__main__':
