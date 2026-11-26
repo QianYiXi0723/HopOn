@@ -92,6 +92,8 @@ RUN_NOW_FLAG = LOGS_DIR / ".run_now"
 #: 一轮 quiet_push 检查后自行删除——控制台端点靠「旗标消失」判断落盘完成
 QUIET_RUN_FLAG = LOGS_DIR / ".quiet_run"
 LAST_RUN_FILE = LOGS_DIR / ".last_run"
+#: 周常统一提醒独立 state 键（#2 2026-11-27）——不复用 .last_weekly（那是周报）
+WEEKLY_REMINDER_STATE_FILE = LOGS_DIR / ".last_weekly_reminder"
 STOP_FLAG = LOGS_DIR / ".stop"
 CONSOLE_PORT = 8765
 CONSOLE_URL = f"http://127.0.0.1:{CONSOLE_PORT}/"
@@ -598,6 +600,11 @@ def weekly_slot_week(now: datetime) -> str:
     """
     iso = weekly_slot_monday(now).isocalendar()
     return f"{iso.year}-W{iso.week:02d}"
+
+
+def weekly_body() -> str:
+    """周常统一提醒正文（#2 2026-11-27）：固定一句、无游戏数据依赖。"""
+    return "该清周常了。"
 
 
 def weekly_due(now: datetime, state: Optional[Dict[str, Any]] = None) -> bool:

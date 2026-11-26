@@ -121,6 +121,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "app": {
         "test_mode": TEST_MODE_AUTO,
         "check_times": ["08:30", "20:30"],
+        # 周常统一提醒（#2，2026-11-27）：默认关闭，不按游戏周常进度、只到点推一句
+        "weekly_reminder_enabled": False,
+        "weekly_reminder_times": [],
         # 日界前落盘（2026-11-05）：04:00 是游戏日界，跨过去当天进度就被游戏
         # 清零、再也取不回来。所以日界前补一次「只落盘、不推送」的巡检，
         # 把当天最终状态冻进历史。默认开启——这是修 bug，不是可选项。
@@ -717,6 +720,9 @@ class AppConfig:
 
     test_mode: str = TEST_MODE_AUTO
     check_times: List[str] = field(default_factory=lambda: ["08:30", "20:30"])
+    # 周常统一提醒（#2，2026-11-27）：默认关闭；多时间点独立于 check_times
+    weekly_reminder_enabled: bool = False
+    weekly_reminder_times: List[str] = field(default_factory=list)
     # 睡过头 / 关机错过时间点后，醒来立刻补跑一次；0 = 关闭补发
     catch_up_minutes: int = CATCH_UP_MINUTES_DEFAULT
     # 补发总开关：false 时补发窗口整体失效（catch_up_minutes 原样保留）
@@ -802,6 +808,8 @@ class AppConfig:
             "app": {
                 "test_mode": self.test_mode,
                 "check_times": list(self.check_times),
+                "weekly_reminder_enabled": bool(self.weekly_reminder_enabled),
+                "weekly_reminder_times": [str(t) for t in self.weekly_reminder_times],
                 "catch_up_minutes": int(self.catch_up_minutes),
                 "catch_up_enabled": bool(self.catch_up_enabled),
                 "autostart_desired": bool(self.autostart_desired),
@@ -851,6 +859,24 @@ def _parse_check_times(raw: Any) -> List[str]:
         if text not in result:
             result.append(text)
     return sorted(result)
+
+
+def _parse_weekly_reminder_times(raw: Any) -> List[str]:
+    """周常统一提醒时间点（#2 2026-11-27）：允许空列表；HH:MM、≤5、去重保序。"""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ConfigError("app.weekly_reminder_times 必须是数组")
+    result: List[str] = []
+    for item in raw:
+        text = str(item).strip()
+        if not TIME_PATTERN.match(text):
+            raise ConfigError(f"app.weekly_reminder_times 中的 \"{text}\" 不是合法的 HH:MM 时间")
+        if text not in result:
+            result.append(text)
+    if len(result) > 5:
+        raise ConfigError("app.weekly_reminder_times 最多 5 个时间点")
+    return result
 
 
 def _parse_bool(raw: Any, label: str, default: bool = True) -> bool:
@@ -1077,6 +1103,10 @@ def parse_config(data: Dict[str, Any], source: Optional[Path] = None) -> AppConf
     return AppConfig(
         test_mode=test_mode,
         check_times=_parse_check_times(app_section.get("check_times")),
+        weekly_reminder_enabled=_parse_bool(
+            app_section.get("weekly_reminder_enabled"), "weekly_reminder_enabled", False),
+        weekly_reminder_times=_parse_weekly_reminder_times(
+            app_section.get("weekly_reminder_times")),
         catch_up_minutes=_parse_catch_up_minutes(app_section.get("catch_up_minutes")),
         catch_up_enabled=_parse_bool(
             app_section.get("catch_up_enabled"), "catch_up_enabled", CATCH_UP_ENABLED_DEFAULT),
