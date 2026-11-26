@@ -1099,7 +1099,8 @@
   .act-drawer-body{max-height:0;overflow:hidden;transition:max-height .3s ease}
   .act-drawer.open .act-drawer-body{max-height:40vh;overflow-y:auto;padding:2px 12px 12px}
   /* #12：始末时间默认折叠，点倒计时（.act-cd-toggle）才展开；不撑破 grid-auto-rows */
-  .act-cd-toggle{background:none;border:none;padding:0;cursor:pointer;text-align:left;font:inherit;color:inherit}
+  /* 只去原生按钮外观，药丸底色/字号/字重/padding 仍由 .act-cd 提供（勿在此覆盖） */
+  .act-cd-toggle{appearance:none;-webkit-appearance:none;border:0;font-family:inherit;cursor:pointer;text-align:left}
   .act-time.t-detailed{max-height:0;overflow:hidden;opacity:0;transition:max-height .25s ease,opacity .25s ease}
   .acard.time-open .act-time.t-detailed{max-height:80px;opacity:1}
   .act-drawer .act-grid{grid-auto-rows:1fr}

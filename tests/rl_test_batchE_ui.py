@@ -52,6 +52,13 @@ def run():
     check('T-Css 折叠态与展开态',
           '.acard.time-open .act-time.t-detailed' in CSS and
           '.act-time.t-detailed{max-height:0' in CSS)
+    # 最终 review Important：按钮重置不得冲掉 .act-cd 药丸设计（font/padding/background/color）
+    toggle_reset = CSS[CSS.find('.act-cd-toggle{'):CSS.find('.act-cd-toggle{')+200]
+    toggle_reset = toggle_reset[:toggle_reset.find('}')] if '}' in toggle_reset else toggle_reset
+    check('T-Css 按钮重置不覆盖药丸设计',
+          'background' not in toggle_reset and 'padding' not in toggle_reset and
+          'font:' not in toggle_reset and 'color' not in toggle_reset and
+          'appearance:none' in toggle_reset)
 
 
 if __name__ == "__main__":
