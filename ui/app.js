@@ -2937,7 +2937,6 @@ function reorderShift(ids, from, to){
   return out;
 }
 
-var _rlSortables = [];
 /* 把 container 的直接子项变成可拖拽。
    opts = { items: ()=>[{id,el}], key, mode:'swap'|'shift', onCommit:(ids,key)=>void }
    拖动中 makeSortable 自己用 appendChild 移动 DOM 节点（不销毁、pointer capture 不丢），
@@ -2965,7 +2964,7 @@ function makeSortable(container, opts){
     try { container.releasePointerCapture(st.pointerId); } catch (e) {}
     (st.ids || []).forEach(function(id){ if (st.map[id]) st.map[id].classList.remove('is-dragging'); });
     st = null;
-    document.body.classList.remove('rl-sorting');
+    document.body.classList.remove('rl-dragging');
   }
   var _onDown = function(e){
     if (e.button !== 0) return;
@@ -2985,7 +2984,7 @@ function makeSortable(container, opts){
     if (!st.moved) {
       if (Math.abs(e.clientX - st.x0) < THRESH && Math.abs(e.clientY - st.y0) < THRESH) return;
       st.moved = true;
-      document.body.classList.add('rl-sorting');
+      document.body.classList.add('rl-dragging');
       if (st.map[st.id]) st.map[st.id].classList.add('is-dragging');
     }
     const ids = idsFromDom();
@@ -3035,7 +3034,6 @@ function makeSortable(container, opts){
     window.removeEventListener('keydown', _onKey);
     cleanup();
   }};
-  _rlSortables.push(api);
   return api;
 }
 
@@ -3130,8 +3128,8 @@ function cancelSyncOrder(){
   if (yes) yes.addEventListener('click', confirmSyncYes);
   if (no) no.addEventListener('click', confirmSyncNo);
   if (cancel) cancel.addEventListener('click', cancelSyncOrder);
-  if (x) x.addEventListener('click', closeSyncOrder);
-  if (mask) mask.addEventListener('click', function(e){ if (e.target === mask) closeSyncOrder(); });
+  if (x) x.addEventListener('click', cancelSyncOrder);
+  if (mask) mask.addEventListener('click', function(e){ if (e.target === mask) cancelSyncOrder(); });
 })();
 
 /* ▲▼ 微调：有选中点 → 改库；没选中 → 只改输入框 */

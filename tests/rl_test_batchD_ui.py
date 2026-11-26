@@ -50,6 +50,23 @@ def run(stage=2):
         check('D8 实时卡顺序键 rl-order-live', 'rl-order-live' in APP)
         check('D8 同步确认弹窗 sync-order-modal', 'id="sync-order-modal"' in HTML)
 
+    if stage >= 5:
+        # ---------- Final review 修复守卫 ----------
+        # F1: ✕/遮罩关闭必须走 cancelSyncOrder（回滚 DOM 且不落库），不能只 closeSyncOrder
+        import re as _re
+        check('F1 ✕ 关闭走 cancelSyncOrder',
+              "if (x) x.addEventListener('click', cancelSyncOrder)" in APP)
+        # 定位 sync-order-modal 专属绑定段（在 bindSyncOrderModal IIFE 内）
+        bind_block = APP[APP.find('function bindSyncOrderModal'):APP.find("/* ▲▼ 微调")]
+        check('F1 遮罩关闭走 cancelSyncOrder',
+              "if (e.target === mask) cancelSyncOrder()" in bind_block)
+        # F2: _rlSortables 死数组已删除
+        check('F2 无 _rlSortables 死数组', '_rlSortables' not in APP)
+        # F3: 拖动类名与 CSS 匹配（rl-dragging 有 CSS 规则），且 is-dragging 有视觉反馈
+        check('F3 body.rl-dragging 有 CSS', 'body.rl-dragging' in CSS)
+        check('F3 gcard.is-dragging 有反馈', '.gcard.is-dragging' in CSS)
+        check('F3 live-card.is-dragging 有反馈', '.live-card.is-dragging' in CSS)
+
 
 if __name__ == '__main__':
     import sys

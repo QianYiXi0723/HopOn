@@ -1132,6 +1132,7 @@
      （stackoverflow「CSS hover using Outline not working」/ `*:hover` 实践均如此）。
      曾误改成 box-shadow:inset —— 那属于背景绘制层，一定被 ::before 竖线压住，
      是退步。::before 不得设 z-index，否则会自建层叠上下文抢叠 outline。 */
+  .gcard.is-dragging,.live-card.is-dragging{opacity:.5;box-shadow:0 8px 24px rgba(0,0,0,.2)}
   .gcard:hover, .gcard.active{
     outline:1px solid var(--accent-blue);outline-offset:-1px;
     position:relative;z-index:60}  .gcard-head{display:flex;align-items:center;gap:8px;min-width:0}
