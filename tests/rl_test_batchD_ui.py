@@ -80,6 +80,12 @@ def run(stage=2):
         check('F5 同步分支重排日常卡 DOM',
               "reorderDomById(document.querySelector('#h-stats .gcards'), ids)" in yes_block)
 
+    if stage >= 7:
+        # ---------- 合并网格 ----------
+        check('M1 统一顺序键 rl-order-overview', 'rl-order-overview' in APP)
+        check('M1 迁移函数 getOverviewOrder', 'function getOverviewOrder' in APP)
+        check('M1 容器合并：manual-group 已移除', 'id="manual-group"' not in HTML)
+
 
 if __name__ == '__main__':
     import sys

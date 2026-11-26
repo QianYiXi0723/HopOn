@@ -2922,6 +2922,28 @@ function saveOrder(key, idArray){
   try { localStorage.setItem(key, JSON.stringify(idArray)); } catch (e) {}
 }
 
+/* 合并网格的统一顺序：游戏id与cd-自定义id混排。首次无新键时从老 rl-order-gcards 迁移。 */
+function getOverviewOrder(gameIds, dailyIds){
+  const valid = (gameIds || []).concat(dailyIds || []);
+  let raw;
+  try { raw = JSON.parse(localStorage.getItem('rl-order-overview') || 'null'); }
+  catch (e) { raw = null; }
+  if (!Array.isArray(raw)) {
+    // 迁移：老游戏顺序在前，自定义卡按配置顺序追加末尾
+    let old;
+    try { old = JSON.parse(localStorage.getItem('rl-order-gcards') || '[]'); }
+    catch (e) { old = []; }
+    if (!Array.isArray(old)) old = [];
+    raw = old.filter(function(id){ return gameIds.indexOf(id) >= 0; })
+      .concat(dailyIds || []);
+    saveOrder('rl-order-overview', raw);
+  }
+  const validSet = new Set(valid), seen = new Set(), out = [];
+  raw.forEach(function(id){ if (validSet.has(id) && !seen.has(id)) { out.push(id); seen.add(id); } });
+  valid.forEach(function(id){ if (!seen.has(id)) out.push(id); });
+  return out;
+}
+
 function reorderSwap(ids, from, to){
   const out = ids.slice();
   if (from === to || from < 0 || to < 0 || from >= out.length || to >= out.length) return out;
