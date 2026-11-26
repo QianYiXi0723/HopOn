@@ -3770,6 +3770,8 @@ function actCardHtml(it, isHero, heroSlim){
      已推的打勾，-1 档显「关」——数据全部来自后端 payload，前端零推算 */
   const tierNames = {1: '规划', 2: '冲刺', 3: '抢救'};
   const tierBadge = (function(){
+    // #12：未进入结束提醒窗口的活动不显示三段档位图标
+    if (!it.ending_soon) return '';
     const set = Array.isArray(it.tiers_set) ? it.tiers_set : [];
     if (!set.some(function(t){ return t >= 0; })) return '';
     const fired = Array.isArray(it.tiers_fired) ? it.tiers_fired : [];
