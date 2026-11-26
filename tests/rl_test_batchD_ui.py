@@ -67,6 +67,19 @@ def run(stage=2):
         check('F3 gcard.is-dragging 有反馈', '.gcard.is-dragging' in CSS)
         check('F3 live-card.is-dragging 有反馈', '.live-card.is-dragging' in CSS)
 
+    if stage >= 6:
+        # ---------- 真机发现的 bug：取消弹窗未回滚 ----------
+        # 根因：_finish 只把 finalIds 传出，startIds（拖动前顺序）丢失
+        # 修法：onCommit(finalIds, key, startIds) → askSyncOrder 存 startIds → cancelSyncOrder 用它回滚
+        check('F4 onCommit 传 startIds', 'opts.onCommit(finalIds, opts.key, startIds)' in APP)
+        check('F4 askSyncOrder 接 fromIds', 'function askSyncOrder(ids, fromIds)' in APP)
+        check('F4 cancelSyncOrder 用拖动前顺序回滚',
+              "reorderDomById(grid, _pendingGcardFrom || [])" in APP)
+        # F5: 同步分支必须重排日常卡 DOM（否则与 lsG 不一致）
+        yes_block = APP[APP.find('function confirmSyncYes'):APP.find('function confirmSyncNo')]
+        check('F5 同步分支重排日常卡 DOM',
+              "reorderDomById(document.querySelector('#h-stats .gcards'), ids)" in yes_block)
+
 
 if __name__ == '__main__':
     import sys

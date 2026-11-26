@@ -3013,7 +3013,7 @@ function makeSortable(container, opts){
       return;
     }
     if (finalIds.join('\u0000') !== startIds.join('\u0000') && opts.onCommit) {
-      opts.onCommit(finalIds, opts.key);
+      opts.onCommit(finalIds, opts.key, startIds);
     }
   };
   var _onUp = function(){ _finish(true); };
@@ -3060,7 +3060,7 @@ function bindGcardsSort(){
         .map(function(el){ return { id: el.getAttribute('data-sort-id'), el: el }; });
     },
     mode: 'swap',
-    onCommit: function(ids){ askSyncOrder(ids); }
+    onCommit: function(ids, key, fromIds){ askSyncOrder(ids, fromIds); }
   });
 }
 
@@ -3095,8 +3095,10 @@ function reorderDomById(container, ids){
 /* 日常拖完弹窗：确认是否把顺序同步到实时。三分支：
    同步=日常+实时都存；不同步=只存日常；取消=日常也不存、DOM 回滚到旧顺序。 */
 var _pendingGcardOrder = null;
-function askSyncOrder(ids){
+var _pendingGcardFrom = null;
+function askSyncOrder(ids, fromIds){
   _pendingGcardOrder = ids.slice();
+  _pendingGcardFrom = Array.isArray(fromIds) ? fromIds.slice() : ids.slice();
   const m = document.getElementById('sync-order-modal');
   if (m) m.hidden = false;
 }
@@ -3105,6 +3107,7 @@ function confirmSyncYes(){
   const ids = _pendingGcardOrder || [];
   saveOrder('rl-order-gcards', ids);
   saveOrder('rl-order-live', ids);
+  reorderDomById(document.querySelector('#h-stats .gcards'), ids);
   reorderDomById(document.getElementById('live-grid'), ids);
   closeSyncOrder(); toast('已同步到实时体力');
 }
@@ -3113,10 +3116,9 @@ function confirmSyncNo(){
   closeSyncOrder();
 }
 function cancelSyncOrder(){
-  // 不落库：日常 DOM 回滚到 localStorage 里的旧顺序（loadOrder 读旧值）
+  // 不落库：日常 DOM 回滚到拖动前顺序（_finish 传来的 startIds）
   const grid = document.querySelector('#h-stats .gcards');
-  const ids = _pendingGcardOrder || [];
-  if (grid) reorderDomById(grid, loadOrder('rl-order-gcards', ids));
+  if (grid) reorderDomById(grid, _pendingGcardFrom || []);
   closeSyncOrder();
 }
 (function bindSyncOrderModal(){
