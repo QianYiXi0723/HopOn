@@ -47,7 +47,8 @@ def run():
     # ---- Task 2 ----
     check('test_tip_matches',
           'const b = monthDone(d.games, row.games || {});' in APP and
-          "'完成 ' + b.done + '/' + b.total" in APP)
+          "const done = b.done, total = b.total;" in APP and
+          "'完成 ' + done + '/' + total" in APP)
 
 
 if __name__ == '__main__':

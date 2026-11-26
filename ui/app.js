@@ -5480,8 +5480,8 @@ function renderMonthModal(d){
     body = '<div class="month-scroll">' + html + '</div>' +
       '<div class="month-stats">' + escHtml(sum) + '</div>';
   } else {
-    /* 总表（2026-11-27 #11 定稿）：周一~周日 7 列按周分行，格子写游戏完成数 X/Y。
-       去颜色深浅——显示即实际；自定义提醒不进数字（明细弹窗可看）。 */
+    /* 总表：GitHub 贡献图范式（2026-11-27 #11 改为格子写游戏完成数 X/Y，去颜色深浅）。
+       显示即实际；自定义提醒不进数字（明细弹窗可看）。 */
     const wdMap = { '周一': 0, '周二': 1, '周三': 2, '周四': 3, '周五': 4, '周六': 5, '周日': 6 };
     const lead = wdMap[d.days[0].weekday] || 0;
     let html = '<div class="mc-grid">';
@@ -5495,11 +5495,12 @@ function renderMonthModal(d){
         return;
       }
       const b = monthDone(d.games, row.games || {});
-      const tip = '完成 ' + b.done + '/' + b.total + '｜长按补录';
+      const done = b.done, total = b.total;
+      const tip = '完成 ' + done + '/' + total + '｜长按补录';
       html += '<div class="mc-day mc-open' + (row.is_today ? ' today' : '') +
         '" data-mc-date="' + escHtml(row.date) +
         '" data-tip="' + escHtml(tip) + '"><span>' + Number(String(row.date).slice(-2)) +
-        '</span><em>' + b.done + '/' + b.total + '</em></div>';
+        '</span><em>' + done + '/' + total + '</em></div>';
     });
     for (let i = lead + d.days.length; i % 7 !== 0; i++) html += '<div class="mc-day blank"></div>';
     html += '</div>';
