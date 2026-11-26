@@ -538,6 +538,20 @@
       <div class="card__body">
         <div class="rule-list">
           <!-- 手机连接（M1）：开关+二维码，移进设置卡首位，小窗口也好找 -->
+          <details class="set-item" id="acc-dailies">
+            <summary class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-list"/></svg></i>
+                <span class="set-txt"><b>自定义提醒<span class="q" data-tip="自己加想被提醒的事，可选每天或指定星期、一个或多个时间点；到点推送，也能在手机端打卡"></span></b></span>
+              </span>
+              <span class="set-sum" id="sum-dailies">读取中…</span>
+              <span class="set-end"></span>
+            </summary>
+            <div class="set-body">
+              <div id="dailies-list"><div class="hint">读取中…</div></div>
+              <button type="button" class="btn" id="btn-dailies-add" style="width:100%;margin-top:8px">＋ 新增提醒</button>
+            </div>
+          </details>
+
           <details class="set-item" id="mobile-card">
             <summary class="set-head">
               <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-link"/></svg></i>
@@ -563,70 +577,6 @@
           <!-- 2026-11-06 纯介绍型抽屉退役：body 只有说明文字的行不再做抽屉
                （展开的唯一产出是读一段话，却让开关嵌在 summary 里被展开点击
                误拨——开机自启「每次打开变关闭」的根因）。说明收进问号悬浮 -->
-          <div class="set-item set-item--flat" id="acc-autostart">
-            <div class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-laptop"/></svg></i>
-                <span class="set-txt"><b>开机自启动
-                  <span class="q" data-tip="开机后自动在后台运行，托盘常驻图标。账号与记录不受开关和卸载影响；若提示「路径已失效」，关闭再开启即可。"></span></b>
-                </span>
-              </span>
-              <span class="set-sum" id="autostart-state">读取中</span>
-              <span class="set-end">
-                <label class="toggle"><input type="checkbox" id="autostart-toggle"><i></i></label>
-              </span>
-            </div>
-            <div class="hint" id="autostart-hint" hidden>读取中…</div>
-          </div>
-
-          <div class="set-item set-item--flat" id="acc-alwaysnotify">
-            <div class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-upload"/></svg></i>
-                <span class="set-txt"><b>完成也推送
-                  <span class="q" data-tip="默认仅在有未完成项时推送；开启后即使全部完成，也会发送一条完成通知。"></span></b>
-                </span>
-              </span>
-              <span class="set-sum" id="sum-alwaysnotify">读取中…</span>
-              <span class="set-end">
-                <label class="toggle"><input type="checkbox" id="always-notify"><i></i></label>
-              </span>
-            </div>
-          </div>
-
-          <details class="set-item" id="acc-catchup">
-            <summary class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-moon"/></svg></i>
-                <span class="set-txt"><b>休眠提醒<span class="q" data-tip="休眠或关机错过巡检后，在设定分钟数内恢复运行会自动补跑一次，超时不补；填 0 不补发"></span></b></span>
-              </span>
-              <span class="set-sum" id="sum-catchup"></span>
-              <span class="set-end">
-                <label class="toggle"><input type="checkbox" id="catch-up-toggle"><i></i></label>
-              </span>
-            </summary>
-            <div class="set-body">
-              <div class="row3">
-                <input type="number" id="catch-up-minutes" min="0" max="720" step="30">
-                <button id="btn-catch-up" class="btn">保存</button>
-              </div>
-            </div>
-          </details>
-
-          <details class="set-item" id="acc-bgrefresh">
-            <summary class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-history"/></svg></i>
-                <span class="set-txt"><b>后台静默刷新
-                  <span class="q" data-tip="不用打开软件，自动帮你更新体力面板；不影响日常记录和报表"></span></b>
-                </span>
-              </span>
-              <span class="set-sum" id="sum-bgrefresh">读取中…</span>
-              <span class="set-end">
-                <label class="toggle"><input type="checkbox" id="bg-refresh-toggle"><i></i></label>
-              </span>
-            </summary>
-            <div class="set-body">
-              <div id="bg-refresh-grid" class="bgr-grid"></div>
-            </div>
-          </details>
-
           <details class="set-item" id="acc-resource">
             <summary class="set-head">
               <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-bell"/></svg></i>
@@ -670,6 +620,20 @@
             </div>
           </details>
 
+          <div class="set-item set-item--flat" id="acc-alwaysnotify">
+            <div class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-upload"/></svg></i>
+                <span class="set-txt"><b>完成也推送
+                  <span class="q" data-tip="默认仅在有未完成项时推送；开启后即使全部完成，也会发送一条完成通知。"></span></b>
+                </span>
+              </span>
+              <span class="set-sum" id="sum-alwaysnotify">读取中…</span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="always-notify"><i></i></label>
+              </span>
+            </div>
+          </div>
+
           <details class="set-item" id="acc-activity">
             <summary class="set-head">
               <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-hourglass"/></svg></i>
@@ -704,6 +668,75 @@
             </div>
           </details>
 
+          <details class="set-item" id="acc-quiet">
+            <summary class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-clock"/></svg></i>
+                <span class="set-txt"><b>免打扰时段<span class="q" data-tip="这个时间段内不发任何推送，到点自动恢复；适合睡觉和上班时段"></span></b></span>
+              </span>
+              <span class="set-sum" id="sum-quiet">读取中…</span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="quiet-toggle"><i></i></label>
+              </span>
+            </summary>
+            <div class="set-body">
+              <div class="row3">
+                <input type="time" id="quiet-start" value="23:00">
+                <input type="time" id="quiet-end" value="08:00">
+                <button id="btn-quiet-save" class="btn">保存时段</button>
+              </div>
+              <div class="hint">时段内所有推送顺延（可跨零点）；未完成/体力溢出等条件会自然重现，明早自动补推。</div>
+            </div>
+          </details>
+        <details class="set-item" id="acc-bgrefresh">
+            <summary class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-history"/></svg></i>
+                <span class="set-txt"><b>后台静默刷新
+                  <span class="q" data-tip="不用打开软件，自动帮你更新体力面板；不影响日常记录和报表"></span></b>
+                </span>
+              </span>
+              <span class="set-sum" id="sum-bgrefresh">读取中…</span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="bg-refresh-toggle"><i></i></label>
+              </span>
+            </summary>
+            <div class="set-body">
+              <div id="bg-refresh-grid" class="bgr-grid"></div>
+            </div>
+          </details>
+
+          <details class="set-item" id="acc-catchup">
+            <summary class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-moon"/></svg></i>
+                <span class="set-txt"><b>休眠提醒<span class="q" data-tip="休眠或关机错过巡检后，在设定分钟数内恢复运行会自动补跑一次，超时不补；填 0 不补发"></span></b></span>
+              </span>
+              <span class="set-sum" id="sum-catchup"></span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="catch-up-toggle"><i></i></label>
+              </span>
+            </summary>
+            <div class="set-body">
+              <div class="row3">
+                <input type="number" id="catch-up-minutes" min="0" max="720" step="30">
+                <button id="btn-catch-up" class="btn">保存</button>
+              </div>
+            </div>
+          </details>
+
+          <div class="set-item set-item--flat" id="acc-autostart">
+            <div class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-laptop"/></svg></i>
+                <span class="set-txt"><b>开机自启动
+                  <span class="q" data-tip="开机后自动在后台运行，托盘常驻图标。账号与记录不受开关和卸载影响；若提示「路径已失效」，关闭再开启即可。"></span></b>
+                </span>
+              </span>
+              <span class="set-sum" id="autostart-state">读取中</span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="autostart-toggle"><i></i></label>
+              </span>
+            </div>
+            <div class="hint" id="autostart-hint" hidden>读取中…</div>
+          </div>
+
           <details class="set-item" id="acc-av">
             <summary class="set-head">
               <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-shield"/></svg></i>
@@ -737,40 +770,7 @@
             </div>
           </details>
 
-          <details class="set-item" id="acc-dailies">
-            <summary class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-list"/></svg></i>
-                <span class="set-txt"><b>自定义提醒<span class="q" data-tip="自己加想被提醒的事，可选每天或指定星期、一个或多个时间点；到点推送，也能在手机端打卡"></span></b></span>
-              </span>
-              <span class="set-sum" id="sum-dailies">读取中…</span>
-              <span class="set-end"></span>
-            </summary>
-            <div class="set-body">
-              <div id="dailies-list"><div class="hint">读取中…</div></div>
-              <button type="button" class="btn" id="btn-dailies-add" style="width:100%;margin-top:8px">＋ 新增提醒</button>
-            </div>
-          </details>
-
-          <details class="set-item" id="acc-quiet">
-            <summary class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-clock"/></svg></i>
-                <span class="set-txt"><b>免打扰时段<span class="q" data-tip="这个时间段内不发任何推送，到点自动恢复；适合睡觉和上班时段"></span></b></span>
-              </span>
-              <span class="set-sum" id="sum-quiet">读取中…</span>
-              <span class="set-end">
-                <label class="toggle"><input type="checkbox" id="quiet-toggle"><i></i></label>
-              </span>
-            </summary>
-            <div class="set-body">
-              <div class="row3">
-                <input type="time" id="quiet-start" value="23:00">
-                <input type="time" id="quiet-end" value="08:00">
-                <button id="btn-quiet-save" class="btn">保存时段</button>
-              </div>
-              <div class="hint">时段内所有推送顺延（可跨零点）；未完成/体力溢出等条件会自然重现，明早自动补推。</div>
-            </div>
-          </details>
-        </div><!-- /rule-list -->
+          </div><!-- /rule-list -->
       </div><!-- /card__body -->
     </section>
 
