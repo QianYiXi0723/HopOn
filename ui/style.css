@@ -1731,6 +1731,7 @@
   .modal--bgrisk .row3{grid-template-columns:1fr 1fr}   /* 取消/确认平分 */
   .modal--dlfix .row3{grid-template-columns:1fr 1fr}    /* 取消/确认平分 */
   .modal--dlfix{max-width:360px}
+  .modal--sync-order .row3{grid-template-columns:repeat(3,1fr)} /* 取消/不同步/同步 三等分一行 */
 
   .bgrisk-body p{margin:6px 0}
   .bgrisk-body ul{margin:6px 0 2px;padding-left:18px;display:flex;
