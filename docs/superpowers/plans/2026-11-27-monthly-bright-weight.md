@@ -1,221 +1,161 @@
-# 月报变亮加权（#11）Implementation Plan
+# 月报展示（#11）Implementation Plan — 去颜色、格子写数字
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 月报总表变亮改为「游戏为主体 + 自定义提醒完成率封顶 1 档」，与自定义条目数解耦。
+**Goal:** 月报总表去掉 8 档颜色深浅，格子写日期 + 游戏完成数 `X/Y`（显示即实际，自定义不进数字）。
 
-**Architecture:** 纯前端 `ui/app.js` 月报总表分支；把档位计算抽成纯函数 `monthBrightLevel(games, dayGames)` 供 GUI 与测试共用；不动后端（数据链已通，`cd:` 伪游戏已在 `payload.games`）。
+**Architecture:** 纯 `ui/app.js`（`renderMonthModal` 总表分支）+ `ui/style.css`（删色阶、`.mc-day` 容两行）；抽纯函数 `monthDone(games, dayGames)` 供 GUI 与测试共用；后端数据链不动。
 
-**Tech Stack:** 零框架原生 JS、静态守卫 `tests/rl_test_month_bright.py` + node 行为断言、`qa/run.py` 门禁。
+**Tech Stack:** 零框架原生 JS/CSS、静态守卫 + node 行为断言 `tests/rl_test_month_display.py`、`qa/run.py`。
 
-**Spec:** `docs/superpowers/specs/2026-11-27-monthly-bright-weight-design.md`（含用户纠正后的口径：自定义完成率封顶 1 档）
+**Spec:** `docs/superpowers/specs/2026-11-27-monthly-bright-weight-design.md`（含三次决策脉络与对标，最终方案 A）
 
 ## Global Constraints
-- 口径（spec §3）：`score = gameDone + (cdTotal>0 ? cdDone/cdTotal : 0)`，`lv = clamp(round(score), 0, min(8, gameTotal))`；**自定义贡献封顶 1 档、与条目数无关**。
-- `total`/图例档数只数真游戏（排除 `cd:`）；tip 仍显示真实游戏完成数 `完成 X/Y`，自定义不写进 X/Y。
-- 不改后端 `login_ui.py`/`core/history.py`、不动 `ui/style.css` 色梯、不动图例结构。
-- 改 `ui/` 后必须 `python _dev_sync_engine.py`。
-- 每个 commit 一个主题，严禁 `git add -A`；动代码前 `.bak` 备份；测试只许加文件不许改旧断言迁就结果。
+- 格子数字 `X/Y`：X=当天完成且已知的真游戏数、Y=当天启用的真游戏数，**排除 `cd:`**。
+- 所有格子统一底色 `var(--subtle)`，**删 `.mc-l0..mc-l8` 8 条色阶**；`today` 的 `box-shadow inset` 边框保留。
+- 完成数灰字（`var(--text-secondary)`），不因完成情况变色（避免重新引入颜色口径）。
+- tip `完成 X/Y｜长按补录` 与格子数字同源；图例删色块，改 hint 文案。
+- 自定义提醒不进数字（明细弹窗可看）；`#monthday-modal` 数据源已含 `cd:`，确认后不动。
+- 改 `ui/` 后必须 `python _dev_sync_engine.py`；一个 commit 一主题；`.bak` 备份；测试只加文件不改旧断言。
 
 ## Review Focus
-- **输入：20 个自定义提醒全完成、0 游戏完成** → 期望 1 档（绝不全亮）→ Task 1 测试 `test_all_custom_capped`。
-- **输入：8 游戏全完成 + 20 自定义全完成** → 期望 clamp 到 8（不超）→ Task 1 `test_games_plus_many_custom`。
-- **输入：4 游戏完成 + 20 自定义全完成** → 期望 5 档 → Task 1 `test_partial_games_plus_custom`。
-- **输入：自定义 20 个只完成 10 个** → 期望 +0.5 → Task 1 `test_custom_half_rate`。
-- **输入：无自定义项（cdTotal=0）** → 期望 score=gameDone，零回归 → Task 1 `test_no_custom_regression`。
+- **输入：20 个自定义全完成、0 游戏完成** → 期望格子 `0/Y`、无颜色 → Task 1 `test_exclude_cd`。
+- **输入：完成数 X/Y 与 tip** → 期望完全一致（同源）→ Task 2 `test_tip_matches`。
+- **输入：老样式残留 mc-l 类名** → 期望 CSS/JS 均无 `mc-l` → Task 1 `test_no_color`。
+- **输入：明细弹窗看自定义** → 期望 `cd:` 行仍在（数据源已含）→ Task 3 真机。
+- **输入：today/future/blank 格** → 期望边框/透明度保持、仅换内容 → Task 3 真机。
 
 ---
 
-### Task 1: 抽纯函数 monthBrightLevel + 测试
+### Task 1: 纯函数 + 去色 CSS + 测试
 
 **Files:**
-- Modify: `ui/app.js`（月报总表分支 `:5470-5511` 附近新增纯函数）
-- Create: `tests/rl_test_month_bright.py`
+- Modify: `ui/style.css`（`:1544-1562` 色阶删除、`.mc-day` 两行化）
+- Create: `tests/rl_test_month_display.py`
 
 **Interfaces:**
-- Consumes: `d.games`（每项 `game`、`game_name`）、`row.games[gid].{known,finished}`（现成数据契约）
-- Produces: `monthBrightLevel(games, dayGames) -> {lv, levelCount, done, total}`，`games` 为 `d.games` 数组，`dayGames` 为 `row.games` 对象
+- Consumes: `d.games`（`game` 字段）、`row.games[gid].{known,finished}`（现成契约）
+- Produces: `monthDone(games, dayGames) -> {done, total}`
 
 - [ ] **Step 1: 写失败测试**
 
 ```python
-# tests/rl_test_month_bright.py
 from pathlib import Path
-APP = (Path(__file__).resolve().parent.parent / "ui" / "app.js").read_text(encoding="utf-8")
-
-def check(name, ok):
-    print(("  PASS  " if ok else "  FAIL  ") + name)
-    return ok
-
-fails = 0
+import re, json, subprocess
+BASE = Path(__file__).resolve().parent.parent
+APP = (BASE/'ui'/'app.js').read_text(encoding='utf-8')
+CSS = (BASE/'ui'/'style.css').read_text(encoding='utf-8')
+fails=0
 def t(name, ok):
     global fails
-    if not check(name, ok): fails += 1
+    print(("  PASS  " if ok else "  FAIL  ")+name)
+    if not ok: fails+=1
 
-# 静态守卫：纯函数存在且口径常量正确
-t('T-Fn 纯函数存在', 'function monthBrightLevel' in APP)
-body = APP[APP.find('function monthBrightLevel'):APP.find('function monthBrightLevel')+600]
-t('T-Fn 自定义封顶逻辑', 'cdDone / cdTotal' in body and 'Math.min(8' in body)
-t('T-Fn 排除cd前缀', "indexOf('cd:')" in body)
+t('test_no_color_css', not re.search(r'\.mc-l\d\s*\{', CSS))
+t('test_no_color_js', "'mc-l'" not in APP and '"mc-l"' not in APP)
+t('test_digit_elements', '<em>' in APP[APP.find('function renderMonthModal'):APP.find('function renderMonthModal')+4000])
 
-# node 行为断言：把纯函数本体抽出来 eval
-import subprocess, re, json
-m = re.search(r'function monthBrightLevel\(games, dayGames\)\s*\{.*?\n  \}', APP, re.S)
-assert m, 'monthBrightLevel 函数体未找到'
-fn = m.group(0)
-def run_case(games, dayGames):
-    js = fn + '\nconsole.log(JSON.stringify(monthBrightLevel(' + json.dumps(games) + ',' + json.dumps(dayGames) + ')));'
-    out = subprocess.check_output(['node','-e',js], text=True)
-    return json.loads(out)
+m = re.search(r'function monthDone\(games, dayGames\)\s*\{.*?\n  \}', APP, re.S)
+t('test_month_done_exists', m is not None)
+if m:
+    fn=m.group(0)
+    def run(games, dayGames):
+        js = fn+'\nconsole.log(JSON.stringify(monthDone('+json.dumps(games)+','+json.dumps(dayGames)+')));'
+        return json.loads(subprocess.check_output(['node','-e',js],text=True))
+    games=[{'game':f'g{i}'} for i in range(8)]+[{'game':f'cd:{i}'} for i in range(20)]
+    day={f'g{i}':{'known':True,'finished':True} for i in range(3)}
+    day.update({f'cd:{i}':{'known':True,'finished':True} for i in range(20)})
+    r=run(games,day)
+    t('test_exclude_cd', r=={'done':3,'total':8})
 
-def mk(n, prefix='g'):
-    return [{ 'game': f'{prefix}{i}' } for i in range(n)]
-def day(games_ids, cd_ids, cd_done=None):
-    d = {}
-    for g in games_ids: d[g] = {'known':True,'finished':True}
-    for i, c in enumerate(cd_ids):
-        d[c] = {'known':True,'finished': (cd_done is None) or i < cd_done}
-    return d
-
-r = run_case(mk(8) + mk(20,'cd:'), day([f'g{i}' for i in range(8)], [f'cd:{i}' for i in range(20)]))
-t('test_games_plus_many_custom', r['lv'] == 8 and r['levelCount'] == 8)
-r = run_case(mk(4) + mk(20,'cd:'), day([f'g{i}' for i in range(4)], [f'cd:{i}' for i in range(20)]))
-t('test_partial_games_plus_custom', r['lv'] == 5)
-r = run_case(mk(20,'cd:'), day([], [f'cd:{i}' for i in range(20)]))
-t('test_all_custom_capped', r['lv'] == 1)
-r = run_case(mk(20,'cd:'), day([], [f'cd:{i}' for i in range(20)], cd_done=10))
-t('test_custom_half_rate', r['lv'] == 1)  # 0.5 round→1
-r = run_case(mk(5), day([f'g{i}' for i in range(3)]))
-t('test_no_custom_regression', r['lv'] == 3 and r['levelCount'] == 5)
-
-print(f'\n[结论] {9-fails}/9 通过')
+print(f'\n[结论] {5-fails}/5 通过')
 raise SystemExit(1 if fails else 0)
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [ ] **Step 2: 跑测试确认失败** — `python tests/rl_test_month_display.py`，Expected FAIL（RED）
 
-Run: `$env:PYTHONIOENCODING='utf-8'; python tests/rl_test_month_bright.py`
-Expected: FAIL（`monthBrightLevel 函数体未找到`，RED）
+- [ ] **Step 3: 实现**
 
-- [ ] **Step 3: 实现纯函数**
-
-在 `ui/app.js` 月报总表分支前（`:5470` 之前）新增：
-
+1. `ui/app.js` 在 `renderMonthModal` 前加纯函数：
 ```js
-  /* #11 月报变亮口径（用户 2026-11-27 纠正）：游戏为主体、自定义提醒完成率封顶 1 档，
-     与自定义条目数无关。cd: 伪游戏由 login_ui._attach_manual 注入 payload.games。 */
-  function monthBrightLevel(games, dayGames){
-    let gameTotal = 0, gameDone = 0, cdTotal = 0, cdDone = 0;
+  /* #11 月报格子数字：只数真游戏（排除 cd: 伪游戏），显示即实际 */
+  function monthDone(games, dayGames){
+    let done = 0, total = 0;
     (games || []).forEach(function(g){
+      if (String(g.game).indexOf('cd:') === 0) return;
+      total += 1;
       const c = (dayGames || {})[g.game] || {};
-      if (String(g.game).indexOf('cd:') === 0) {
-        cdTotal += 1;
-        if (c.known && c.finished) cdDone += 1;
-      } else {
-        gameTotal += 1;
-        if (c.known && c.finished) gameDone += 1;
-      }
+      if (c.known && c.finished) done += 1;
     });
-    const levelCount = Math.min(8, Math.max(1, gameTotal));
-    const score = gameDone + (cdTotal > 0 ? cdDone / cdTotal : 0);
-    const lv = Math.min(levelCount, Math.max(0, Math.round(score)));
-    return { lv: lv, levelCount: levelCount, done: gameDone, total: gameTotal };
+    return { done: done, total: total };
   }
 ```
+2. `ui/style.css`：删 `:1552-1561` 的 `.mc-l0..mc-l8` 九条；改 `.mc-day` 为 `flex-direction:column;gap:1px` 容纳两行，新增 `.mc-day em{font-style:normal;font-size:10px;color:var(--text-secondary)}`；`.mc-day.today` 的 inset 边框保留。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [ ] **Step 4: 跑测试确认通过** — `python tests/rl_test_month_display.py` 且 `node --check ui/app.js`，Expected 全绿
 
-Run: `$env:PYTHONIOENCODING='utf-8'; python tests/rl_test_month_bright.py`
-Expected: `9/9 通过`（GREEN）
-
-- [ ] **Step 5: 提交**
-
-```bash
-git add ui/app.js tests/rl_test_month_bright.py
-git commit -m "feat(ui): 月报变亮抽纯函数——自定义完成率封顶1档"
-```
+- [ ] **Step 5: 提交** — `git add ui/app.js ui/style.css tests/rl_test_month_display.py` + commit
 
 ---
 
-### Task 2: renderMonthModal 调用纯函数 + 真机
+### Task 2: renderMonthModal 写数字 + tip 同源
 
 **Files:**
-- Modify: `ui/app.js`（`renderMonthModal` 总表分支 `:5475-5510`）
+- Modify: `ui/app.js`（`renderMonthModal` 总表分支 `:5470-5511`）
 
 **Interfaces:**
-- Consumes: Task 1 的 `monthBrightLevel(games, dayGames) -> {lv, levelCount, done, total}`
-- Produces: 月报总表色块类名 `mc-l{lv}`、图例档数 `levelCount`
+- Consumes: Task 1 的 `monthDone(games, dayGames) -> {done, total}`
+- Produces: 格子内 `<em>X/Y</em>` 与 `data-tip="完成 X/Y｜长按补录"`
 
-- [ ] **Step 1: 写失败测试（静态接线断言）**
-
-追加到 `tests/rl_test_month_bright.py` 的 `run` 前：
+- [ ] **Step 1: 写失败测试（追加）**
 
 ```python
-t('T-Wire renderMonthModal 调用纯函数',
-  'monthBrightLevel(d.games, row.games || {})' in APP)
-t('T-Wire tip 用纯函数的 done/total',
-  "const b = monthBrightLevel(d.games, row.games || {});" in APP)
+t('test_tip_matches', "const b = monthDone(d.games, row.games || {});" in APP and "'完成 ' + b.done + '/' + b.total" in APP)
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [ ] **Step 2: 跑测试确认失败** — Expected FAIL（RED）
 
-Run: `python tests/rl_test_month_bright.py`
-Expected: FAIL（T-Wire 两条，RED）
+- [ ] **Step 3: 改总表分支**
 
-- [ ] **Step 3: 改 renderMonthModal 总表分支**
-
-把 `ui/app.js:5475-5501` 的 `total/levels/done/lv/tip` 计算替换为：
+把 `:5475-5501` 的 `total/levels/done/lv/mc-l/tip` 计算替换为（保留 `lead` 与周标题循环）：
 
 ```js
-    const sample = monthBrightLevel(d.games, d.days[0] ? (d.days[0].games || {}) : {});
-    const total = sample.total;
-    const levels = sample.levelCount;
-    let html = '<div class="mc-grid">';
-    ['一', '二', '三', '四', '五', '六', '日'].forEach(function(w){
-      html += '<div class="mc-wd">' + w + '</div>';
-    });
-    for (let i = 0; i < lead; i++) html += '<div class="mc-day blank"></div>';
     d.days.forEach(function(row){
       if (row.future) {
         html += '<div class="mc-day future" title="还没到"></div>';
         return;
       }
-      const b = monthBrightLevel(d.games, row.games || {});
+      const b = monthDone(d.games, row.games || {});
       const tip = '完成 ' + b.done + '/' + b.total + '｜长按补录';
-      html += '<div class="mc-day mc-open mc-l' + b.lv + (row.is_today ? ' today' : '') +
+      html += '<div class="mc-day mc-open' + (row.is_today ? ' today' : '') +
         '" data-mc-date="' + escHtml(row.date) +
-        '" data-tip="' + escHtml(tip) + '"><span>' + Number(String(row.date).slice(-2)) + '</span></div>';
+        '" data-tip="' + escHtml(tip) + '"><span>' + Number(String(row.date).slice(-2)) +
+        '</span><em>' + b.done + '/' + b.total + '</em></div>';
     });
 ```
 
-注意：删掉原 `const lead = wdMap[...]` 保留（`lead` 在 `:5474` 定义，仍在用）；删掉旧 `total/levels/done/lv/tip` 的 5 处定义（`:5475,5477,5488-5495,5498`），换成本段。`html` 初始化与 `wd` 循环、`blank` 补齐、图例（`:5503-5510`）保持原位。
-
-- [ ] **Step 4: 跑测试 + 语法检查**
-
-Run: `python tests/rl_test_month_bright.py` 且 `node --check ui/app.js`
-Expected: 全绿、node 无输出
-
-- [ ] **Step 5: 提交**
-
-```bash
-git add ui/app.js tests/rl_test_month_bright.py
-git commit -m "feat(ui): renderMonthModal 使用加权档位，tip显示真实游戏完成数"
+图例（`:5505-5510`）把 `legendCells` 色块循环删掉，改为：
+```js
+    body = '<div class="month-scroll">' + html + '</div>' +
+      '<div class="hint">日期下方数字 = 当天完成的游戏数 / 游戏总数</div>';
 ```
+
+- [ ] **Step 4: 跑测试 + 语法检查** — 全绿 + `node --check ui/app.js`
+- [ ] **Step 5: 提交** — commit
 
 ---
 
 ### Task 3: 门禁、镜像与真机验收
 
-**Files:**
-- Modify: `engine/ui/`（由 `_dev_sync_engine.py` 生成，不手改）
+- [ ] **Step 1: node 检查** — `node --check ui/app.js`
+- [ ] **Step 2: 同步镜像** — `python _dev_sync_engine.py`
+- [ ] **Step 3: 全量门禁** — `python qa/run.py`（L1 全绿；L2 环境项按既有 ruling）
+- [ ] **Step 4: 真机验收（临时端口 18765，AI 自主）** — 列「操作/预期/实测」：
+  1. 月报总表格子显示日期 + `X/Y` 数字、无颜色深浅；
+  2. 悬浮 tip 数字与格子一致；
+  3. 自定义提醒多的用户格子数字不受影响（只算游戏）；
+  4. 长按格子 → 明细弹窗仍能看到自定义提醒的完成状态（`cd:` 行）；
+  5. today 格边框、future 格半透明保持。
+  验完 `Stop-Process` 清场。
 
-- [ ] **Step 1: node 语法检查** — `node --check ui/app.js`，Expected 无输出
-- [ ] **Step 2: 同步镜像** — `python _dev_sync_engine.py`，Expected engine/ui/app.js 同步
-- [ ] **Step 3: 全量门禁** — `$env:PYTHONIOENCODING='utf-8'; python qa/run.py`，Expected 全绿（若 L2 因 8765 外部实例红，按既有 ruling 记录环境项、L1 需全绿）
-- [ ] **Step 4: 真机验收（临时端口，用户已授权 AI 自主真机）**
-
-用工作树引擎在 18765 起实例（8765 安装版占用、8766 手机配对占用），打开月报总表，列「操作/预期/实测」三列：
-1. 找自定义提醒多的用户 → 不再「每天都全亮」；
-2. 悬浮格 → tip 显示真实游戏完成数（如 `完成 6/8`），不含自定义；
-3. 图例档数 = 游戏数（≤8），不随自定义数增长。
-验完 `Stop-Process` 清场。
+**Self-review**：spec 5 条 Review Focus 均有测试/真机对应；`monthDone` 接口 Task1→Task2 一致；删色阶 CSS 与 JS `mc-l` 同步；无占位符。
