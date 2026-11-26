@@ -3062,9 +3062,77 @@ function bindGcardsSort(){
         .map(function(el){ return { id: el.getAttribute('data-sort-id'), el: el }; });
     },
     mode: 'swap',
-    onCommit: function(ids){ saveOrder('rl-order-gcards', ids); }
+    onCommit: function(ids){ askSyncOrder(ids); }
   });
 }
+
+/* 实时体力卡排序：单向，只写 rl-order-live，不影响日常 */
+var _liveSort = null;
+function bindLiveSort(){
+  const grid = document.getElementById('live-grid');
+  if (!grid || !grid.querySelector('[data-sort-id]')) {
+    if (_liveSort) { try { _liveSort.destroy(); } catch (e) {} _liveSort = null; }
+    return;
+  }
+  if (_liveSort) { try { _liveSort.destroy(); } catch (e) {} _liveSort = null; }
+  _liveSort = makeSortable(grid, {
+    items: function(){
+      return Array.prototype.slice.call(grid.querySelectorAll('[data-sort-id]'))
+        .map(function(el){ return { id: el.getAttribute('data-sort-id'), el: el }; });
+    },
+    mode: 'swap',
+    onCommit: function(ids){ saveOrder('rl-order-live', ids); }
+  });
+}
+
+/* 按给定 id 顺序原地重排已有 DOM 节点（不重绘数据、不丢事件） */
+function reorderDomById(container, ids){
+  if (!container) return;
+  const map = {};
+  Array.prototype.slice.call(container.querySelectorAll('[data-sort-id]'))
+    .forEach(function(el){ map[el.getAttribute('data-sort-id')] = el; });
+  ids.forEach(function(id){ if (map[id]) container.appendChild(map[id]); });
+}
+
+/* 日常拖完弹窗：确认是否把顺序同步到实时。三分支：
+   同步=日常+实时都存；不同步=只存日常；取消=日常也不存、DOM 回滚到旧顺序。 */
+var _pendingGcardOrder = null;
+function askSyncOrder(ids){
+  _pendingGcardOrder = ids.slice();
+  const m = document.getElementById('sync-order-modal');
+  if (m) m.hidden = false;
+}
+function closeSyncOrder(){ const m = document.getElementById('sync-order-modal'); if (m) m.hidden = true; }
+function confirmSyncYes(){
+  const ids = _pendingGcardOrder || [];
+  saveOrder('rl-order-gcards', ids);
+  saveOrder('rl-order-live', ids);
+  reorderDomById(document.getElementById('live-grid'), ids);
+  closeSyncOrder(); toast('已同步到实时体力');
+}
+function confirmSyncNo(){
+  saveOrder('rl-order-gcards', _pendingGcardOrder || []);
+  closeSyncOrder();
+}
+function cancelSyncOrder(){
+  // 不落库：日常 DOM 回滚到 localStorage 里的旧顺序（loadOrder 读旧值）
+  const grid = document.querySelector('#h-stats .gcards');
+  const ids = _pendingGcardOrder || [];
+  if (grid) reorderDomById(grid, loadOrder('rl-order-gcards', ids));
+  closeSyncOrder();
+}
+(function bindSyncOrderModal(){
+  const yes = document.getElementById('sync-order-yes');
+  const no = document.getElementById('sync-order-no');
+  const cancel = document.getElementById('sync-order-cancel');
+  const x = document.getElementById('sync-order-x');
+  const mask = document.getElementById('sync-order-modal');
+  if (yes) yes.addEventListener('click', confirmSyncYes);
+  if (no) no.addEventListener('click', confirmSyncNo);
+  if (cancel) cancel.addEventListener('click', cancelSyncOrder);
+  if (x) x.addEventListener('click', closeSyncOrder);
+  if (mask) mask.addEventListener('click', function(e){ if (e.target === mask) closeSyncOrder(); });
+})();
 
 /* ▲▼ 微调：有选中点 → 改库；没选中 → 只改输入框 */
 let rlMoveTimer = null;
@@ -3424,7 +3492,7 @@ function renderLive(d){
   } else {
     /* 每游戏一张便笺卡（HoYoLAB 实时便笺形态）：卡片直接作为网格子项
        （不加包装层——包装 div 会独占一条网格轨道，把卡片挤成竖排） */
-    box.innerHTML = games.map(function(g){
+    box.innerHTML = orderGames(games, 'rl-order-live').map(function(g){
       const name = escHtml(g.game_name || g.game);
       const head = '<div class="live-card-head">' + gameIconHtml(g.game) +
         '<b class="live-name">' + name + '</b>';
@@ -3447,7 +3515,7 @@ function renderLive(d){
            .live-card-head；body 之后必须再补一个 </div> 才闭合 .live-card。
            2026-11-05 修复：原写法漏了末尾这个（只有 1 个 </div>），导致整张卡
            不闭合、后续游戏卡全被吞进第一张里，网格塌成一列、卡高变 0。 */
-        return '<div class="live-card" style="--gc:' + gameDotColor(g.game) + '">' + head + '</div>' + body + '</div>';
+        return '<div class="live-card" data-sort-id="' + escHtml(g.game) + '" style="--gc:' + gameDotColor(g.game) + '">' + head + '</div>' + body + '</div>';
       }
       /* 2026-11-09 用户裁决：实时体力 = 纯体力视图，与日常进度无关——
          无体力数据的游戏（失败/待上线/未建号/未解锁）不在这里出现，
@@ -3464,7 +3532,7 @@ function renderLive(d){
                       r.current >= r.maximum)
         ? ' title="体力已满。米游社接口不返回溢出部分，游戏内用道具超出 240 的体力无法显示。"'
         : '';
-      return '<div class="live-card" style="--gc:' + gameDotColor(g.game) + '">' + head + '</div>' +
+      return '<div class="live-card" data-sort-id="' + escHtml(g.game) + '" style="--gc:' + gameDotColor(g.game) + '">' + head + '</div>' +
         '<div class="live-res"' + capTip + '><b class="mono">' + r.current +
         ' <span class="dim">/ ' + max + '</span></b><span class="dim">' +
         escHtml(r.name) + '</span></div>' +
@@ -3487,6 +3555,7 @@ function renderLive(d){
       orderGames(lastHistory.games || [], 'rl-order-gcards').map(gameCardHtml).join('') + '</div>';
     bindGcardsSort();
   }
+  bindLiveSort();
   renderKpiResin(d);
   /* 实时结果一到手就重算「今日完成」KPI：live 说已完成的立刻计入，
      不等下一次巡检落盘 —— KPI 与表格永远对得上 */
