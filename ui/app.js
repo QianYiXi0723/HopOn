@@ -3135,16 +3135,21 @@ function askSyncOrder(ids, fromIds){
   if (m) m.hidden = false;
 }
 function closeSyncOrder(){ const m = document.getElementById('sync-order-modal'); if (m) m.hidden = true; }
+/* 2A：混排顺序里只取游戏 id（cd- 开头的自定义 id 忽略），保持相对顺序 */
+function gameIdsOf(ids){
+  return (ids || []).filter(function(id){ return String(id).indexOf('cd-') !== 0; });
+}
 function confirmSyncYes(){
   const ids = _pendingGcardOrder || [];
-  saveOrder('rl-order-gcards', ids);
-  saveOrder('rl-order-live', ids);
+  const gameIds = gameIdsOf(ids);
+  saveOrder('rl-order-overview', ids);
+  saveOrder('rl-order-live', gameIds);
   reorderDomById(document.querySelector('#h-stats .gcards'), ids);
-  reorderDomById(document.getElementById('live-grid'), ids);
+  reorderDomById(document.getElementById('live-grid'), gameIds);
   closeSyncOrder(); toast('已同步到实时体力');
 }
 function confirmSyncNo(){
-  saveOrder('rl-order-gcards', _pendingGcardOrder || []);
+  saveOrder('rl-order-overview', _pendingGcardOrder || []);
   closeSyncOrder();
 }
 function cancelSyncOrder(){

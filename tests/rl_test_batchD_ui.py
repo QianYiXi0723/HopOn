@@ -88,6 +88,10 @@ def run(stage=2):
         check('M2 null-safe 取数', "lastHistory && lastHistory.games" in APP and "dlState.items || []" in APP)
         check('M2 dailyCardHtml 带 data-sort-id/kind', 'data-kind="daily"' in APP)
         check('M2 点击委托改 document 级', 'manualGroupEl' not in APP and "document.addEventListener('click'" in APP)
+        check('M3 2A 过滤游戏id函数 gameIdsOf', 'function gameIdsOf' in APP)
+        yes_block = APP[APP.find('function confirmSyncYes'):APP.find('function confirmSyncNo')]
+        check('M3 confirmSyncYes 用 gameIdsOf', 'gameIdsOf(ids)' in yes_block)
+        check('M3 confirmSyncNo 写统一键', "saveOrder('rl-order-overview'" in APP)
 
 
 if __name__ == '__main__':
