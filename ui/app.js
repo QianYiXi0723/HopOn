@@ -5480,13 +5480,10 @@ function renderMonthModal(d){
     body = '<div class="month-scroll">' + html + '</div>' +
       '<div class="month-stats">' + escHtml(sum) + '</div>';
   } else {
-    /* 总表：GitHub 贡献图范式 —— 周一~周日 7 列按周分行，
-       颜色深浅 = 当日完成委托的游戏数，悬浮给出当天逐游戏明细 */
+    /* 总表（2026-11-27 #11 定稿）：周一~周日 7 列按周分行，格子写游戏完成数 X/Y。
+       去颜色深浅——显示即实际；自定义提醒不进数字（明细弹窗可看）。 */
     const wdMap = { '周一': 0, '周二': 1, '周三': 2, '周四': 3, '周五': 4, '周六': 5, '周日': 6 };
     const lead = wdMap[d.days[0].weekday] || 0;
-    const total = d.games.length || 1;
-    /* 段数随监控数量伸缩（上限 8 档色梯）：监控 8 款 = 8 段、关到 3 款 = 3 段 */
-    const levels = Math.min(8, Math.max(1, total));
     let html = '<div class="mc-grid">';
     ['一', '二', '三', '四', '五', '六', '日'].forEach(function(w){
       html += '<div class="mc-wd">' + w + '</div>';
@@ -5497,29 +5494,17 @@ function renderMonthModal(d){
         html += '<div class="mc-day future" title="还没到"></div>';
         return;
       }
-      let done = 0;
-      d.games.forEach(function(g){
-        const c = (row.games || {})[g.game] || {};
-        if (c.known && c.finished) done += 1;
-      });
-      /* 档位 = 完成数本身（段数 = 监控数量，上限 8 档色梯）：
-         2026-11-09 用户裁决——图例要能直接看到 8 段 */
-      const lv = Math.min(done, levels);
-      /* 2026-11-26 用户裁决：总表悬停太臃肿——日期与逐游戏明细都删掉
-         （长按本来就有当天明细），只留总完成数与补录入口 */
-      const tip = '完成 ' + done + '/' + total + '｜长按补录';
-      html += '<div class="mc-day mc-open mc-l' + lv + (row.is_today ? ' today' : '') +
+      const b = monthDone(d.games, row.games || {});
+      const tip = '完成 ' + b.done + '/' + b.total + '｜长按补录';
+      html += '<div class="mc-day mc-open' + (row.is_today ? ' today' : '') +
         '" data-mc-date="' + escHtml(row.date) +
-        '" data-tip="' + escHtml(tip) + '"><span>' + Number(String(row.date).slice(-2)) + '</span></div>';
+        '" data-tip="' + escHtml(tip) + '"><span>' + Number(String(row.date).slice(-2)) +
+        '</span><em>' + b.done + '/' + b.total + '</em></div>';
     });
     for (let i = lead + d.days.length; i % 7 !== 0; i++) html += '<div class="mc-day blank"></div>';
     html += '</div>';
-    let legendCells = '';
-    for (let i = 0; i <= levels; i++) {
-      legendCells += '<span class="mc-legend-cell mc-l' + i + '"></span>';
-    }
     body = '<div class="month-scroll">' + html + '</div>' +
-      '<div class="mc-legend">少' + legendCells + '多</div>';
+      '<div class="hint">日期下方数字 = 当天完成的游戏数 / 游戏总数</div>';
   }
   document.getElementById('month-body').innerHTML = body;
 }
