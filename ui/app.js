@@ -2618,6 +2618,12 @@ document.getElementById('act-list').addEventListener('click', function(e){
     if (drawer) drawer.classList.toggle('open');
     return;
   }
+  const cdToggle = e.target.closest('.act-cd-toggle');
+  if (cdToggle) {                                  // #12：点剩余/距开启时间展开始末时间
+    const card = cdToggle.closest('.acard');
+    if (card) card.classList.toggle('time-open');
+    return;
+  }
   const btn = e.target.closest('.act-del');
   if (btn) { e.preventDefault(); deleteActivity(btn); }
 });
