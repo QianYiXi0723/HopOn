@@ -2179,9 +2179,10 @@ function setDays(days){
 function renderDailiesList(){
   const box = document.getElementById('dailies-list');
   if (!box) return;
-  const items = dlState.items || [];
+  const items = orderGames(dlState.items || [], 'rl-order-dailies');
   if (!items.length) {
     box.innerHTML = '<div class="hint">还没有手动打卡项——点下方「＋ 新增提醒」添加第一个。</div>';
+    if (_dailiesSort) { try { _dailiesSort.destroy(); } catch (e) {} _dailiesSort = null; }
   } else {
     box.innerHTML = items.map(function(it){
       const enabled = it.enabled !== false;
@@ -2191,7 +2192,8 @@ function renderDailiesList(){
         ? (freqTxt(it.days) + ' · 独立 ' + (it.time || '--:--'))
         : (freqTxt(it.days) + ' · 随巡检推送');
       /* 行首勾选框 = 启用/停用（管理面职责）；今日完成去概览卡/托盘勾 */
-      return '<div class="dl-row' + (!enabled ? ' is-off' : '') + '">' +
+      return '<div class="dl-row' + (!enabled ? ' is-off' : '') + '" data-sort-id="' + escHtml(it.id) + '">' +
+        '<span class="drag-handle" title="拖动排序">⠿</span>' +
         '<input type="checkbox" class="dl-enable" data-id="' + escHtml(it.id) + '"' +
         (enabled ? ' checked' : '') +
         ' title="启用/停用（停用后不提醒不推送，配置保留）">' +
@@ -2206,7 +2208,19 @@ function renderDailiesList(){
   const doneN = items.filter(function(i){ return i.done_today; }).length;
   setSum('dailies', items.length
     ? (items.length + ' 项 · 今日 ' + doneN + '/' + items.length) : '0 项', '自定义提醒');
+  if (_dailiesSort) { try { _dailiesSort.destroy(); } catch (e) {} _dailiesSort = null; }
+  if (items.length) {
+    _dailiesSort = makeSortable(box, {
+      items: function(){
+        return Array.prototype.slice.call(box.querySelectorAll('[data-sort-id]'))
+          .map(function(el){ return { id: el.getAttribute('data-sort-id'), el: el }; });
+      },
+      mode: 'shift', handle: '.drag-handle',
+      onCommit: function(ids){ saveOrder('rl-order-dailies', ids); }
+    });
+  }
 }
+var _dailiesSort = null;
 
 function renderManualGroup(){
   const box = document.getElementById('manual-group');
@@ -2955,6 +2969,8 @@ function makeSortable(container, opts){
   }
   var _onDown = function(e){
     if (e.button !== 0) return;
+    // 有 handle 时只认手柄起点（行内有按钮/勾选框，防误触）；无 handle 则整卡可拖
+    if (opts.handle && !e.target.closest(opts.handle)) return;
     const el = e.target.closest('[data-sort-id]');
     if (!el || !container.contains(el)) return;
     const map = idEls();
