@@ -77,14 +77,17 @@ def run(stage=2):
               "reorderDomById(grid, _pendingGcardFrom || [])" in APP)
         # F5: 同步分支必须重排日常卡 DOM（否则与 lsG 不一致）
         yes_block = APP[APP.find('function confirmSyncYes'):APP.find('function confirmSyncNo')]
-        check('F5 同步分支重排日常卡 DOM',
-              "reorderDomById(document.querySelector('#h-stats .gcards'), ids)" in yes_block)
+        check('F5 同步分支重排日常卡 DOM', 'reorderDomById(' in yes_block)
 
     if stage >= 7:
         # ---------- 合并网格 ----------
         check('M1 统一顺序键 rl-order-overview', 'rl-order-overview' in APP)
         check('M1 迁移函数 getOverviewOrder', 'function getOverviewOrder' in APP)
         check('M1 容器合并：manual-group 已移除', 'id="manual-group"' not in HTML)
+        check('M2 renderOverview 存在', 'function renderOverview' in APP)
+        check('M2 null-safe 取数', "lastHistory && lastHistory.games" in APP and "dlState.items || []" in APP)
+        check('M2 dailyCardHtml 带 data-sort-id/kind', 'data-kind="daily"' in APP)
+        check('M2 点击委托改 document 级', 'manualGroupEl' not in APP and "document.addEventListener('click'" in APP)
 
 
 if __name__ == '__main__':

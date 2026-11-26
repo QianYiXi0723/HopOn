@@ -2222,45 +2222,36 @@ function renderDailiesList(){
 }
 var _dailiesSort = null;
 
+/* 自定义提醒卡模板（合并网格用）：与游戏卡同骨架，额外带 data-kind/dual id */
+function dailyCardHtml(it){
+  const done = !!it.done_today;
+  const first = (it.name || '?').trim().charAt(0) || '?';
+  const modeTxt = it.mode === 'standalone'
+    ? (freqTxt(it.days) + ' · 独立 ' + (it.time || '--:--'))
+    : (freqTxt(it.days) + ' · 随巡检推送');
+  const tip = '点击勾掉/恢复今日 ｜ 推送效果：' + (it.push_text || '') +
+    '\n也可在屏幕右下角的托盘图标右键勾掉';
+  return '<div class="card gcard dl-gcard' + (done ? ' is-done' : '') +
+      '" style="--gc:var(--brand)" data-id="' + escHtml(it.id) +
+      '" data-sort-id="' + escHtml(it.id) + '" data-kind="daily"' +
+      '" data-tip="' + escHtml(tip) + '" title="点击勾掉/恢复今日打卡">' +
+    '<div class="gcard-head">' +
+      '<span class="gcard-ico ph">' + escHtml(first) + '</span>' +
+      '<div class="gcard-name"><b>' + escHtml(it.name) + '</b></div>' +
+      '<div class="gcard-streak"><b class="value">' + Number(it.streak || 0) +
+      '</b><small>连续天数</small></div>' +
+    '</div>' +
+    '<div class="gcard-daily"><span class="dim">' + escHtml(modeTxt) + '</span>' +
+      '<button type="button" class="dl-toggle' + (done ? ' done' : '') +
+      '" data-id="' + escHtml(it.id) + '" title="点击勾掉/恢复今日">' +
+      (done ? '✓ 已打卡' : '打卡') + '</button>' +
+    '</div>' +
+    '</div>';
+}
+
+/* 自定义提醒数据到手后触发合并网格重绘（原 #manual-group 容器已并入 #h-stats） */
 function renderManualGroup(){
-  const box = document.getElementById('manual-group');
-  if (!box) return;
-  const items = dlState.items || [];
-  /* 非计划日（周计划没勾今天）的项不进概览卡（2026-11-13 用户裁决：
-     还没到星期四就不显示）；planned_today 由后端按逐项 reset 时刻算好 */
-  const shown = items.filter(function(it){ return it.planned_today !== false; });
-  if (!shown.length) { box.hidden = true; box.innerHTML = ''; return; }
-  box.hidden = false;
-  box.innerHTML = '<div class="gcards">' + shown.map(function(it){
-    const done = !!it.done_today;
-    const first = (it.name || '?').trim().charAt(0) || '?';
-    const modeTxt = it.mode === 'standalone'
-      ? (freqTxt(it.days) + ' · 独立 ' + (it.time || '--:--'))
-      : (freqTxt(it.days) + ' · 随巡检推送');
-    const tip = '点击勾掉/恢复今日 ｜ 推送效果：' + (it.push_text || '') +
-      /* 第二行（2026-11-18 用户要求）：广告托盘已有的勾卡能力——
-         措辞按通行文案惯例带位置锚定（俗称+右下角），小白不用懂「托盘」黑话 */
-      '\n也可在屏幕右下角的托盘图标右键勾掉';
-    return '<div class="card gcard dl-gcard' + (done ? ' is-done' : '') +
-        '" style="--gc:var(--brand)" data-id="' + escHtml(it.id) +
-        '" data-tip="' + escHtml(tip) + '" title="点击勾掉/恢复今日打卡">' +
-      '<div class="gcard-head">' +
-        '<span class="gcard-ico ph">' + escHtml(first) + '</span>' +
-        '<div class="gcard-name"><b>' + escHtml(it.name) + '</b></div>' +
-        '<div class="gcard-streak"><b class="value">' + Number(it.streak || 0) +
-        '</b><small>连续天数</small></div>' +
-      '</div>' +
-      /* 二值状态没有「进度」可言（2026-11-12 用户裁）：去伪进度条，
-         底行只留模式文字——完成态由打卡钮颜色表达 */
-      /* 打卡钮在底行右端（2026-11-14 用户裁决）：与「每天」行中线对齐，
-         不贴角——卡片自身 padding 即空隙 */
-      '<div class="gcard-daily"><span class="dim">' + escHtml(modeTxt) + '</span>' +
-        '<button type="button" class="dl-toggle' + (done ? ' done' : '') +
-        '" data-id="' + escHtml(it.id) + '" title="点击勾掉/恢复今日">' +
-        (done ? '✓ 已打卡' : '打卡') + '</button>' +
-      '</div>' +
-      '</div>';
-  }).join('');
+  renderOverview();
 }
 
 async function toggleDailiesEnable(id, enabled, box){
@@ -2420,13 +2411,11 @@ document.getElementById('dailies-list').addEventListener('click', function(e){
   const del = e.target.closest('.dl-del');
   if (del) postDailiesDelete(del.dataset.id);
 });
-const manualGroupEl = document.getElementById('manual-group');
-if (manualGroupEl) {
-  manualGroupEl.addEventListener('click', function(e){
-    const btn = e.target.closest('.dl-toggle');   // 勾选只走看得见的按钮，整卡隐藏点击已删
-    if (btn) toggleDailiesDone(btn.dataset.id, !btn.classList.contains('done'), null);
-  });
-}
+/* 自定义卡打卡按钮：合并后卡片在 #h-stats，用 document 级委托（整卡隐藏点击已删） */
+document.addEventListener('click', function(e){
+  const btn = e.target.closest('.dl-toggle');
+  if (btn) toggleDailiesDone(btn.dataset.id, !btn.classList.contains('done'), null);
+});
 const accDlEl = document.getElementById('acc-dailies');
 if (accDlEl) {
   accDlEl.addEventListener('toggle', function(){
@@ -3069,6 +3058,27 @@ function orderGames(games, key){
     .map(function(id){ return byId[id]; }).filter(Boolean);
 }
 
+/* 合并网格统一渲染：游戏卡 + 自定义卡混排，null-safe（两数据源独立异步）。
+   顺序由 rl-order-overview 决定，游戏id与cd-自定义id天然不冲突。 */
+function renderOverview(){
+  const box = document.getElementById('h-stats');
+  if (!box) return;
+  const games = (lastHistory && lastHistory.games) || [];
+  const dailies = (dlState.items || []).filter(function(it){ return it.planned_today !== false; });
+  const byId = {};
+  games.forEach(function(g){ byId[g.game || g.id] = { kind: 'game', data: g }; });
+  dailies.forEach(function(it){ byId[it.id] = { kind: 'daily', data: it }; });
+  const cards = [];
+  getOverviewOrder(games.map(function(g){ return g.game || g.id; }),
+                   dailies.map(function(it){ return it.id; })).forEach(function(id){
+    const entry = byId[id];
+    if (!entry) return;
+    cards.push(entry.kind === 'game' ? gameCardHtml(entry.data) : dailyCardHtml(entry.data));
+  });
+  box.innerHTML = '<div class="gcards">' + cards.join('') + '</div>';
+  bindGcardsSort();
+}
+
 var _gcardsSort = null;
 /* 每次 .gcards 重建后重绑：先销毁旧实例，再绑新容器容器节点。
    onCommit 只落 localStorage（R1：同步弹窗在 Task4 才引入）。 */
@@ -3570,13 +3580,8 @@ function renderLive(d){
     hint.textContent = '查询时间 ' + (d.generated_at || '-') +
       (d.cached ? (d.stale ? '（历史缓存 · 点「刷新」获取实时）' : '（45 秒内缓存）') : '');
   }
-  // 迷你卡的体力行用最新数据重绘（报表页当前可见时才有意义）
-  const statsBox = document.getElementById('h-stats');
-  if (lastHistory && lastHistory.has_data && statsBox && statsBox.querySelector('.gcard')) {
-    statsBox.innerHTML = '<div class="gcards">' +
-      orderGames(lastHistory.games || [], 'rl-order-gcards').map(gameCardHtml).join('') + '</div>';
-    bindGcardsSort();
-  }
+  // 实时数据到手后重绘合并概览（游戏卡体力行更新；renderOverview 自带 null-safe）
+  renderOverview();
   bindLiveSort();
   renderKpiResin(d);
   /* 实时结果一到手就重算「今日完成」KPI：live 说已完成的立刻计入，
@@ -4556,7 +4561,7 @@ function monthDayToggle(el) {
 function renderHistoryEmpty(message, detail){
   // 空状态：统计表清空，表格位置放一句人话（绝不弹红色错误条）
   const statsBox = document.getElementById('h-stats');
-  if (statsBox) statsBox.innerHTML = '';
+  if (statsBox) renderOverview();   // 无游戏数据时仍显示自定义卡（合并网格）
   const monthBadge = document.getElementById('h-month');
   if (monthBadge) monthBadge.textContent = '-';
   const tableBox = document.getElementById('h-table');
@@ -4722,13 +4727,7 @@ function renderHistory(d){
        用户要看的是"界面长什么样、缺的只是数据"，不是一块空白。 */
     if ((d.tracked || []).length && (d.days || []).length) {
       const statsBox = document.getElementById('h-stats');
-      if (statsBox) {
-        // 概览卡用与正常态同一套迷你卡骨架：streak/本月统计以 0 起步，
-        // 今日状态显示"今日无数据"，第一次巡检写入后原样刷新成真实数据
-        statsBox.innerHTML = '<div class="gcards">' +
-          orderGames(d.games, 'rl-order-gcards').map(gameCardHtml).join('') + '</div>';
-        bindGcardsSort();
-      }
+      if (statsBox) renderOverview();
       renderHeatmap(d);
       const box = document.getElementById('h-table');
       if (box) {
@@ -4740,19 +4739,8 @@ function renderHistory(d){
     renderHistoryEmpty('暂无历史记录，等待下一次定时检查写入。');
     return;
   }
-  const games = d.games || [];
-  if (!games.length) {
-    renderHistoryEmpty('没有启用任何游戏账号。');
-    return;
-  }
-
-  // --- 日常概览：每款一张迷你卡 ---
-  const statsBox = document.getElementById('h-stats');
-  if (statsBox) {
-    statsBox.innerHTML = '<div class="gcards">' +
-      orderGames(games, 'rl-order-gcards').map(gameCardHtml).join('') + '</div>';
-    bindGcardsSort();
-  }
+  // 合并概览：游戏卡 + 自定义卡（renderOverview 自带 null-safe，含无游戏但有自定义卡的情形）
+  renderOverview();
   renderHeatmap(d);
 }
 

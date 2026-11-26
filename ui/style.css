@@ -1666,12 +1666,7 @@
   .unit-field .u-pre,.unit-field .u-suf{flex:none;font-size:13px;color:var(--muted)}
   .unit-field input{flex:1;min-width:0}
 
-  /* ---- 手动打卡（2026-11-12）---- */
-  /* auto-fit 会把空轨道塌缩成 0 → 单卡被拉满整行；auto-fill 保留空轨道，
-     手动打卡卡与上方游戏网格永远同宽同列 */
-  #manual-group .gcards{grid-template-columns:repeat(auto-fill, minmax(420px, 1fr));margin-top:16px}
-@media (max-width:1099px){
-  #manual-group .gcards{grid-template-columns:repeat(auto-fill, minmax(300px, 1fr));margin-top:16px}}
+  /* ---- 手动打卡（2026-11-12；2026-11-26 起与游戏卡合并同一 .gcards 网格）---- */
   /* 首字占位框：复用 gcard-ico 尺寸（40px），无图标游戏的兜底也顺带受益 */
   .gcard-ico.ph{display:grid;place-items:center;background:var(--subtle);
     font-size:18px;font-weight:700;color:var(--fg);line-height:1;padding:0;
