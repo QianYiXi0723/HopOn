@@ -47,8 +47,11 @@
 ### 组件 2：统一顺序键 `rl-order-overview`（ui/app.js）
 
 - 用现有 `loadOrder(key, validIds)` / `saveOrder`：`validIds = [...gameIds, ...dailyIds]`。loadOrder 天然过滤失效 id、把新增 id 追加到末尾。
-- **迁移**：首次（无 `rl-order-overview`）读取老 `rl-order-gcards` 与 `rl-order-dailies`，按"游戏在前、自定义在后"合并成初始统一数组并写入新键，避免老用户拖动顺序丢失。
-- 设置页 `#dailies-list` 的 `.dl-row` 拖动**改为与概览共用统一键 `rl-order-overview`**，但 onCommit 必须做 **partial replace**：读出当前统一数组 → 只替换其中 `cd-` 自定义 id 的相对顺序（按设置页新顺序）→ 保留游戏 id 的相对位置不变 → 写回统一键。这样两处视图顺序一致，且不会因设置页只显示 dailies 而抹掉游戏 id（这是勘察员点出的坑：`saveOrder(统一键, 仅dailies ids)` 会清空游戏 id）。旧的 `rl-order-dailies` 仅作迁移来源读取一次，不再写入。
+- **迁移**：首次（无 `rl-order-overview`）读取老 `rl-order-gcards`（游戏拖动顺序），自定义卡按配置顺序追加到末尾，写入新键。老 `rl-order-dailies` 不参与迁移（用户明确两处各管各的）。
+- **两处顺序各管各的（用户 2026-11-26 拍板）**：
+  - 设置页 `#dailies-list` 的 `.dl-row` 拖动**保持现状**，继续写 `rl-order-dailies`，代码不动（它只显示 dailies，独立顺序）。
+  - 概览合并网格里自定义卡的拖动写新键 `rl-order-overview`（与游戏卡混排共用）。
+  - 两处互不影响：概览里自定义卡的相对顺序**可以不同于**设置页列表顺序。这比共用键 + partial replace 更简单（少写代码），是用户的明确选择。
 
 ### 组件 3：同步弹窗（ui/app.js，决策 2A）
 
@@ -97,5 +100,5 @@
 
 ## 开放问题（spec 自检后确认无阻塞项）
 
-- 设置页列表与概览混排顺序共用统一键（partial replace 实现，见组件 2）。这是本次需求"设置列表拖动要、概览也要"的字面含义，已纳入范围。
+- 设置页列表顺序（`rl-order-dailies`）与概览混排顺序（`rl-order-overview`）**各管各的**（用户 2026-11-26 拍板），两者可不同。设置页拖动代码保持现状不动。
 - 手机端"合并排版"是单列 VerticalStackLayout 内混排（非 PC 式多列网格）——受现有 XAML 约束，1A 下不改 XAML。用户若要求手机也多列网格，另立需求。
