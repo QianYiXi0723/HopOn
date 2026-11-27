@@ -118,14 +118,15 @@ def main() -> int:
     check('"/Programs" / "HopOn"' not in lu,
           "F6e 硬算标准目录已清除（自定义目录用户不再装出双份）")
 
-    # ---- F7 悬停提示去重（2026-11-23 用户圈图裁决：进度条已有的数值
-    #      悬停不再重复）----
+    # ---- F7 悬停提示（2026-11-27 用户裁决：概览所有卡悬停弹窗全删；
+    #      原 F7b/F7c 守护的 tipParts 组装已不存在，改为守护「确实移除」）----
     check("live.tasks.map" not in app,
           "F7a 悬停 tooltip 的任务明细分支已删除（进度重复不再出现）")
-    check("if (taskTip) tipParts.push(taskTip);" in app,
-          "F7b tip 组装空段过滤（防「｜｜」双分隔符）")
-    check("tipParts.join(' ｜ ')" in app,
-          "F7c tip 单源组装（上次检查/本月完成经 tipParts）")
+    check("tipParts" not in app,
+          "F7b 概览卡 tipParts 组装已移除（悬停弹窗全删，2026-11-27）")
+    _gc = app[app.find("function gameCardHtml"):app.find("function ", app.find("function gameCardHtml") + 10)]
+    check("data-tip" not in _gc,
+          "F7c 游戏卡 data-tip 渲染已移除（说明收进概览标题问号提示）")
 
     # ---- F8 状态单源重做（2026-11-23）：前端零标记，结果由后端
     #     /api/update/result 消费。替换旧 F8a-f 的「标记读写」断言 ----

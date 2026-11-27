@@ -2245,12 +2245,10 @@ function dailyCardHtml(it){
   const modeTxt = it.mode === 'standalone'
     ? (freqTxt(it.days) + ' · 独立 ' + (it.time || '--:--'))
     : (freqTxt(it.days) + ' · 随巡检推送');
-  const tip = '点击勾掉/恢复今日 ｜ 推送效果：' + (it.push_text || '') +
-    '\n也可在屏幕右下角的托盘图标右键勾掉';
   return '<div class="card gcard dl-gcard' + (done ? ' is-done' : '') +
       '" style="--gc:var(--brand)" data-id="' + escHtml(it.id) +
       '" data-sort-id="' + escHtml(it.id) + '" data-kind="daily"' +
-      '" data-tip="' + escHtml(tip) + '" title="点击勾掉/恢复今日打卡">' +
+      '" title="点击勾掉/恢复今日打卡">' +
     '<div class="gcard-head">' +
       '<span class="gcard-ico ph">' + escHtml(first) + '</span>' +
       '<div class="gcard-name"><b>' + escHtml(it.name) + '</b></div>' +
@@ -4921,25 +4919,8 @@ function gameCardHtml(g){
     daily = '<div class="gcard-daily"><span class="dim">今日无日常判定数据</span></div>';
   }
 
-  /* 回顾信息（悬浮层）：上次检查｜本月统计。
-     2026-11-23 用户裁决：日常进度（任务明细的数值）与卡片上的进度条完全
-     重复，悬停不再重复显示——live.tasks 明细分支删除；失败原因（why）与
-     历史未完成计数保留（进度条表达不了的信息）。taskTip 可能为空，组装
-     时过滤空段避免「｜｜」双分隔符。 */
-  let taskTip;
-  if (why) {
-    taskTip = why;                       // 失败/待更新/未建号的原因（长文只进 tip）
-  } else if (today && today.known) {
-    taskTip = today.finished ? '今日已完成'
-      : '无实时明细 · 历史未完成 ' + (today.unfinished_tasks || 0) + ' 项';
-  } else {
-    taskTip = '';
-  }
-  const missed = Number(g.month_missed || 0);
-  const tipParts = ['上次检查 ' + (today && today.last ? shortStamp(today.last) : '—')];
-  if (taskTip) tipParts.push(taskTip);
-  tipParts.push('本月完成 ' + Number(g.month_done || 0) + ' 天' + (missed > 0 ? ' · 漏 ' + missed : ''));
-  const tip = tipParts.join(' ｜ ');
+  /* 2026-11-27 用户裁决：概览区所有卡的悬停弹窗删除（与点击抽屉/卡面信息重复）。
+     原「上次检查｜本月统计」悬浮层整段移除，说明性文字收进概览标题的问号提示。 */
 
   /* 连续天数保护话术：streak > 0 且今天还没做完时，用损失厌恶框架提醒
      「别断」——琥珀不用红（对比是信息不是告警，色彩纪律） */
@@ -4949,7 +4930,7 @@ function gameCardHtml(g){
     ((live && live.finished === false) || (today && today.known && !today.finished)) &&
     new Date().getHours() >= 18;
 
-  return '<div class="card gcard" style="--gc:' + gameDotColor(gid) + '" data-sort-id="' + escHtml(gid) + '" data-tip="' + escHtml(tip) + '">' +
+  return '<div class="card gcard" style="--gc:' + gameDotColor(gid) + '" data-sort-id="' + escHtml(gid) + '">' +
     '<div class="gcard-head">' + gameIconHtml(gid) +
       '<div class="gcard-name"><b>' + escHtml(gameBaseName(g)) + '</b></div>' +
       '<span class="gcard-today" style="flex:none">' + badge + '</span>' +
