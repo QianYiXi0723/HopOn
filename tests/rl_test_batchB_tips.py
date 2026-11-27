@@ -86,6 +86,8 @@ def run():
     check("B19 JS 有星期标签", "WD_LABELS" in JS and "周日" in JS)
     check("B19 JS chip 显示星期", "WD_LABELS[" in JS)
     check("B19 JS 读取星期下拉", "weekly-new-weekday" in JS)
+    # 小窗口下星期/时间等宽：专属 grid 1fr 1fr auto，且 select 不用 has-spin(1fr auto auto 会撑爆)
+    check("B19 周常添加行等宽栅格", "row3 weekly-add" in HTML and ".row3.weekly-add{grid-template-columns:1fr 1fr auto}" in CSS)
 
 
 if __name__ == "__main__":
