@@ -399,6 +399,38 @@ def save_weekly_reminder_state(state: Dict[str, Any]) -> None:
         logger.warning("写 %s 失败，周常提醒去重记录可能丢失", WEEKLY_REMINDER_STATE_FILE.name)
 
 
+def weekly_slot_due(
+    now: datetime,
+    times: Optional[List[str]],
+    state: Optional[Dict[str, Any]],
+    tolerance: int,
+    catch_up_minutes: int,
+) -> List[Tuple[str, int]]:
+    """按星期几定时判定（2026-11-27）：元素 "wd|HH:MM"（wd 0=周一..6=周日），
+    仅 now.weekday()==wd 才到点/补发；补发不跨周（非指定日一律不触发）。
+    去重键 "YYYY-MM-DD HH:MM|weekly"，带日期、与巡检/周报账本隔离。纯函数。"""
+    fired = (state or {}).get("fired") or {}
+    today = now.strftime("%Y-%m-%d")
+    pending: List[Tuple[str, int]] = []
+    for text in list(times or []):
+        try:
+            wd_s, hm = str(text).strip().split("|")
+            wd = int(wd_s)
+            hour, minute = (int(p) for p in hm.split(":"))
+        except (ValueError, AttributeError):
+            continue
+        if now.weekday() != wd:
+            continue     # 非指定周几：不触发、不补发（不跨周）
+        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        delta = int((now - target).total_seconds())
+        if not (-tolerance <= delta <= max(int(catch_up_minutes), 0) * 60):
+            continue
+        key = f"{today} {hm}|weekly"
+        if key not in fired:
+            pending.append((key, delta))
+    return pending
+
+
 def weekly_reminder_due(
     now: datetime,
     times: Optional[List[str]],
@@ -406,11 +438,9 @@ def weekly_reminder_due(
     tolerance: int,
     catch_up_minutes: int,
 ) -> List[Tuple[str, int]]:
-    """周常统一提醒槽位判定（#2 2026-11-27）：复用 pending_slots 的时间窗逻辑，
-    槽位键加 |weekly 后缀与巡检/周报账本彻底隔离。纯函数，测试注入 now+state。"""
-    raw = pending_slots(now, list(times or []), {}, tolerance, catch_up_minutes)
-    fired = (state or {}).get("fired") or {}
-    return [(k + "|weekly", delta) for k, delta in raw if (k + "|weekly") not in fired]
+    """周常统一提醒槽位判定：委托 weekly_slot_due（按星期几定时，2026-11-27）。
+    保留函数签名兼容既有调用。纯函数，测试注入 now+state。"""
+    return weekly_slot_due(now, times, state, tolerance, catch_up_minutes)
 
 
 def _coerce_bool(raw: Any, fallback: bool) -> bool:

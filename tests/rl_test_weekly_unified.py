@@ -53,18 +53,28 @@ def run():
         except cfg.ConfigError:
             check('test_parse_times_max5', True)
 
-    # ---- Task 2: daemon 独立时间点调度 ----
+    # ---- Task 2: daemon 按星期几定时调度 ----
     from datetime import datetime
     check('test_weekly_due_exists', hasattr(D, 'weekly_reminder_due'))
-    if hasattr(D, 'weekly_reminder_due'):
-        now = datetime(2026, 11, 27, 8, 30, 0)
-        r = D.weekly_reminder_due(now, ['08:30'], {}, D.SLOT_TOLERANCE, 180)
-        check('test_due_on_time', len(r) == 1)
+    check('test_weekly_slot_due_exists', hasattr(D, 'weekly_slot_due'))
+    if hasattr(D, 'weekly_slot_due'):
+        # 2026-11-27 是周五(4)；2026-11-29 是周日(6)
+        fri_0830 = datetime(2026, 11, 27, 8, 30, 0)
+        sun_1800 = datetime(2026, 11, 29, 18, 0, 0)
+        # 周日 18:00 的槽位：周日触发、周五不触发
+        r = D.weekly_slot_due(sun_1800, ['6|18:00'], {}, D.SLOT_TOLERANCE, 180)
+        check('test_weekly_due_on_right_day', len(r) == 1)
+        check('test_weekly_not_on_wrong_day',
+              D.weekly_slot_due(fri_0830, ['6|18:00'], {}, D.SLOT_TOLERANCE, 180) == [])
         slot = r[0][0] if r else ''
-        r2 = D.weekly_reminder_due(now, ['08:30'], {'fired': {slot: 1}}, D.SLOT_TOLERANCE, 180)
-        check('test_no_duplicate', len(r2) == 0)
-        late = datetime(2026, 11, 27, 12, 0, 0)
-        check('test_too_late', len(D.weekly_reminder_due(late, ['08:30'], {}, D.SLOT_TOLERANCE, 5)) == 0)
+        check('test_weekly_slot_key_has_weekly', '|weekly' in slot)
+        # 去重
+        r2 = D.weekly_slot_due(sun_1800, ['6|18:00'], {'fired': {slot: 1}}, D.SLOT_TOLERANCE, 180)
+        check('test_weekly_no_duplicate', len(r2) == 0)
+        # 补发不跨周：周一 09:00 不补周日的点（即使开大窗口）
+        mon_0900 = datetime(2026, 11, 30, 9, 0, 0)
+        check('test_weekly_no_cross_week_catchup',
+              D.weekly_slot_due(mon_0900, ['6|18:00'], {}, D.SLOT_TOLERANCE, 60 * 24) == [])
 
     # ---- Task 3: analyzer 随日常字段 ----
     from core.analyzer import DailyReport
