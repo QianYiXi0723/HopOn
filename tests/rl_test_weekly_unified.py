@@ -76,9 +76,11 @@ def run():
         check('test_weekly_no_cross_week_catchup',
               D.weekly_slot_due(mon_0900, ['6|18:00'], {}, D.SLOT_TOLERANCE, 60 * 24) == [])
 
-    # ---- Task 3: analyzer 随日常字段 ----
+    # ---- Task 3: 随日常带一句链路已删除（2026-11-27 用户裁决：周常不该高频） ----
     from core.analyzer import DailyReport
-    check('test_analyzer_weekly_line', 'weekly_line' in getattr(DailyReport, '__dataclass_fields__', {}))
+    check('test_analyzer_weekly_line_removed', 'weekly_line' not in getattr(DailyReport, '__dataclass_fields__', {}))
+    _main = (Path(__file__).resolve().parents[1] / 'main.py').read_text(encoding='utf-8')
+    check('test_main_no_weekly_line', 'weekly_line' not in _main and '该清周常了' not in _main)
 
     # ---- Task 4: UI 静态守卫 ----
     base = Path(__file__).resolve().parent.parent
@@ -92,11 +94,10 @@ def run():
     check('test_toggle_in_summary', 'weekly-toggle' in summary and 'set-end' in summary)
     check('test_toggle_not_in_body', 'weekly-toggle' not in wk[wk.find('<div class="set-body">'):])
 
-    # ---- Final review 修复：quiet_push 门卫 + 前瞻撞点 ----
+    # ---- 2026-11-27：随日常带一句链路已删除，改守护"不存在"（quiet_push 门卫/前瞻撞点随之移除）----
     main_src = (base / 'main.py').read_text(encoding='utf-8')
-    seg = main_src[main_src.find('# 1.8) 周常统一提醒'):main_src.find('# 2) 判断')]
-    check('test_quiet_push_guard', 'if getattr(config, "weekly_reminder_enabled", False) and not quiet_push:' in seg)
-    check('test_collision_lookahead', 'weekly_reminder_times' in seg and 'now_hm' in seg)
+    check('test_quiet_push_guard_removed', 'weekly|daily|' not in main_src)
+    check('test_collision_lookahead_removed', 'now_hm' not in main_src)
 
     # ---- 2026-11-27 bug 修复：kind 显式路由（避免周常POST误走check_times报"times 必须是数组"）----
     login_src = (base / 'login_ui.py').read_text(encoding='utf-8')

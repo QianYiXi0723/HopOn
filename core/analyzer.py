@@ -34,8 +34,6 @@ class DailyReport:
     manual_lines: List[str] = field(default_factory=list)
     #: 手动打卡已完成项显示名（并入 [已完成] 游戏汇总行，2026-11-13）
     manual_finished: List[str] = field(default_factory=list)
-    #: 随日常推送带一句周常提醒（#2 2026-11-27，默认关闭、每天一次）
-    weekly_line: bool = False
 
     # ---------------- 分组 ---------------- #
     @property
@@ -272,10 +270,6 @@ class DailyReport:
                 lines.append(alert.warn_line())
             for alert in self.activity_start_alerts:
                 lines.append(alert.warn_line())
-        # 周常统一提醒随日常推送带一句（#2 2026-11-27），放最末尾不打断主信息
-        if self.weekly_line:
-            lines.append("")
-            lines.append("· 该清周常了")
         return title, "\n".join(lines)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -387,7 +381,6 @@ def build_report(
     activity_start_alerts: Optional[List[Any]] = None,
     manual_lines: Optional[List[str]] = None,
     manual_finished: Optional[List[str]] = None,
-    weekly_line: bool = False,
 ) -> DailyReport:
     """入口函数：状态列表 -> 汇总报告。
 
@@ -405,7 +398,6 @@ def build_report(
         activity_start_alerts=list(activity_start_alerts or []),
         manual_lines=list(manual_lines or []),
         manual_finished=list(manual_finished or []),
-        weekly_line=bool(weekly_line),
     )
 
 

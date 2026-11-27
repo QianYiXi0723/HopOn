@@ -945,45 +945,14 @@ def run_once(config: AppConfig, dry_run: bool = False, quiet_push: bool = False)
         except Exception as exc:  # noqa: BLE001 - 手动打卡坏了不影响本轮检查
             logger.warning("读取手动打卡失败（不影响本轮检查）：%s", exc)
 
-    # 1.8) 周常统一提醒随日常推送带一句（#2 2026-11-27）：每天一次，
-    #      撞独立时间点则跳过（独立点已推完整一句，避免同刻双推）。默认关闭。
-    weekly_line = False
-    # quiet_push（03:50 日界前落盘）不推任何消息——绝不烧掉当天的日常 token，
-    # 否则真正会推送的 08:30/20:30 轮次再也带不上这句（review 2026-11-27 修）
-    if getattr(config, "weekly_reminder_enabled", False) and not quiet_push:
-        try:
-            from datetime import datetime as _dt
-            from pathlib import Path as _Path
-            from daemon import load_weekly_reminder_state, save_weekly_reminder_state
-
-            now_dt = _dt.now()
-            today = now_dt.strftime("%Y-%m-%d")
-            now_hm = f"{now_dt.hour:02d}:{now_dt.minute:02d}"
-            daily_key = "weekly|daily|" + today
-            wstate = load_weekly_reminder_state()
-            fired = wstate.setdefault("fired", {})
-            # 撞点前瞻：本次日常时刻若与任一独立点同刻，让独立点去推、日常跳过。
-            # 不能只读已 fired 的 state——_loop 里 _tick（日常）先于 _check_weekly_reminder
-            # （独立点）执行，同刻时独立点还没写 state，只读 state 会双推。
-            collide_with_times = now_hm in [
-                str(t).strip() for t in getattr(config, "weekly_reminder_times", []) or []]
-            collided = collide_with_times or any(
-                k.startswith(today + " ") and k.endswith("|weekly") for k in fired)
-            if daily_key not in fired and not collided:
-                weekly_line = True
-                fired[daily_key] = _dt.now().strftime("%Y-%m-%dT%H:%M:%S")
-                save_weekly_reminder_state(wstate)
-        except Exception as exc:  # noqa: BLE001 - 周常提醒坏了不影响本轮检查
-            logger.warning("周常提醒随日常判定失败（不影响本轮检查）：%s", exc)
-
     # 2) 判断（体力溢出预警复用本轮查询结果，不额外发请求）
+    # 2026-11-27：周常改为按星期几独立定时，删掉「随日常带一句」链路。
     report = build_report(
         statuses, config.resource_thresholds,
         activity_alerts=activity_alerts,
         activity_start_alerts=activity_start_alerts,
         manual_lines=manual_lines,
         manual_finished=manual_finished,
-        weekly_line=weekly_line,
     )
     # 2.1) 体力回满预测：写进 watch 文件（daemon tick 预测到点 → 复核巡检）。
     #      必须放在 build_report 之后——第二轮实参是「本轮已到预警阈值的游戏」，
