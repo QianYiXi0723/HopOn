@@ -876,6 +876,8 @@ def _parse_weekly_reminder_times(raw: Any) -> List[str]:
             result.append(text)
     if len(result) > 5:
         raise ConfigError("app.weekly_reminder_times 最多 5 个时间点")
+    # HH:MM 定宽，字典序=时间序；按时间先后排，不按添加顺序（2026-11-27 用户要求）
+    result.sort()
     return result
 
 

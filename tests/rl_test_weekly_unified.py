@@ -36,6 +36,8 @@ def run():
     check('test_parse_times_exists', parse is not None)
     if parse:
         check('test_parse_times_ok', parse(['08:30', '20:00', '08:30']) == ['08:30', '20:00'])
+        # 2026-11-27：时间点按时间顺序排（HH:MM 定宽，字典序=时间序），不按添加顺序
+        check('test_parse_times_sorted', parse(['20:00', '14:00', '23:00']) == ['14:00', '20:00', '23:00'])
         try:
             parse(['99:99'])
             check('test_parse_times_invalid', False)
