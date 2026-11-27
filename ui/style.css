@@ -1547,7 +1547,8 @@
   .mc-day{height:34px;border-radius:4px;display:flex;flex-direction:column;
     align-items:center;justify-content:center;gap:1px;background:var(--subtle);
     font-size:11px;color:var(--text-secondary);cursor:default}
-  .mc-day em{font-style:normal;font-size:10px;color:var(--text-secondary)}
+  .mc-day span{line-height:12px}
+  .mc-day em{font-style:normal;font-size:10px;line-height:11px;color:var(--ok)}
   .mc-day.blank{background:transparent}
   .mc-day.future{opacity:.25}
   .mc-day.today{box-shadow:inset 0 0 0 2px var(--brand)}

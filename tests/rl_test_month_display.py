@@ -50,6 +50,14 @@ def run():
           "const done = b.done, total = b.total;" in APP and
           "'完成 ' + done + '/' + total" in APP)
 
+    # ---- Task 3: 完成数固定绿（日期保持中性灰），两行行高留白 ----
+    check('test_count_green',
+          re.search(r'\.mc-day em\{[^}]*color:var\(--ok\)', CSS) is not None)
+    check('test_date_neutral',
+          re.search(r'\.mc-day span\{line-height:12px\}', CSS) is not None)
+    check('test_count_line_height',
+          re.search(r'\.mc-day em\{[^}]*line-height:11px', CSS) is not None)
+
 
 if __name__ == '__main__':
     run()
