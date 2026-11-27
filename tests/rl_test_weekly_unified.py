@@ -70,6 +70,11 @@ def run():
     js = (base / 'ui' / 'app.js').read_text(encoding='utf-8')
     check('test_ui_weekly_drawer', 'id="acc-weekly"' in html and 'weekly-toggle' in html)
     check('test_ui_weekly_render', 'weekly_reminder_times' in js)
+    # 开关必须在 summary 的 set-end 里（与其他设置项一致），不在抽屉内的 flat 子项
+    wk = html[html.find('<details class="set-item" id="acc-weekly">'):html.find('</details>', html.find('id="acc-weekly"'))]
+    summary = wk[:wk.find('</summary>')]
+    check('test_toggle_in_summary', 'weekly-toggle' in summary and 'set-end' in summary)
+    check('test_toggle_not_in_body', 'weekly-toggle' not in wk[wk.find('<div class="set-body">'):])
 
     # ---- Final review 修复：quiet_push 门卫 + 前瞻撞点 ----
     main_src = (base / 'main.py').read_text(encoding='utf-8')
