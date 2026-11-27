@@ -3861,8 +3861,8 @@ function actCardHtml(it, isHero, heroSlim){
     return '<div class="act-tiers">' + chips + '</div>';
   })();
   /* 合并组卡（2026-11-09 用户裁决三连）：成员清单不再占卡体——
-     光标悬浮经 data-tip 显示全部成员；× 整组删除（逐个写黑名单）。
-     卡体与普通卡同构同高 */
+     点「等 N 项」展开成员抽屉；× 整组删除（逐个写黑名单）。
+     卡体与普通卡同构同高。2026-11-27：删掉悬停 data-tip（与点击抽屉重复） */
   const mergedList = (it.merged && it.merged.length > 1)
     ? '<div class="act-merged">' + it.merged.map(function(t, i){
         var mid = (it.merged_ids || [])[i] || '';
@@ -3877,9 +3877,6 @@ function actCardHtml(it, isHero, heroSlim){
       it.merged.length + ' 项都不再提醒">×</button>'
     : '<button type="button" class="act-del" data-del="' + id +
       '" title="删除，之后不再提醒">×</button>';
-  const memberTip = (it.merged && it.merged.length > 1)
-    ? ' data-tip="同止成员：' + escHtml(it.merged.join(' · ')) + '"'
-    : '';
   /* #12：始末时间默认折叠，只留后端算好的倒计时；点倒计时才展开起止 */
   const startsEnds = '<div class="act-time t-detailed ' + timeCls + '">始 ' +
     (st || '时间待定') + (en ? ' · 止 ' + en : '') + '</div>';
@@ -3888,7 +3885,7 @@ function actCardHtml(it, isHero, heroSlim){
       '" title="点击看起止时间">' + escHtml(it.countdown) + '</button>'
     : '<div class="act-cd ' + cdCls + '">' + escHtml(it.countdown || '') + '</div>';
   return '<div class="card acard' + (isHero && !heroSlim ? ' hero' : '') + '"' +
-    actUrgencyAttr(it, isHero) + ' data-id="' + id + '"' + memberTip +
+    actUrgencyAttr(it, isHero) + ' data-id="' + id + '"' +
     ' style="--gc:' + (it.cross_game ? 'var(--brand)' : gameDotColor(it.game)) + '">' +
     '<div class="acard-top"><span class="act-game">' + actIconHtml(it) +
       '<span class="act-name">' + escHtml(it.game_name) + '</span></span>' +
