@@ -82,6 +82,20 @@ def run():
     check('test_quiet_push_guard', 'if getattr(config, "weekly_reminder_enabled", False) and not quiet_push:' in seg)
     check('test_collision_lookahead', 'weekly_reminder_times' in seg and 'now_hm' in seg)
 
+    # ---- 2026-11-27 bug 修复：kind 显式路由（避免周常POST误走check_times报"times 必须是数组"）----
+    login_src = (base / 'login_ui.py').read_text(encoding='utf-8')
+    sched_seg = login_src[login_src.find('if path == "/api/schedule"'):login_src.find('if path == "/api/bg_refresh"')]
+    check('test_backend_kind_route', "payload.get('kind') == 'weekly'" in sched_seg)
+    check('test_backend_kind_compatible',
+          'payload.get("kind") == "weekly"' in sched_seg or "'weekly_reminder_times' in payload" in sched_seg)
+    # 前端：唯一 POST 入口 saveWeekly 带 kind:'weekly'，三处操作都走它（不再各自 postJSON）
+    sw = js[js.find('async function saveWeekly('):js.find('async function addTime(')]
+    check('test_frontend_kind_in_saveWeekly', "kind: 'weekly'" in sw)
+    check('test_frontend_all_via_saveWeekly',
+          "addEventListener('change', function(){ saveWeekly(); })" in js and
+          js.count('await saveWeekly(') >= 2 and
+          'postJSON(\'/api/schedule\', {\n      weekly_reminder_enabled' not in js)
+
 
 if __name__ == '__main__':
     run()

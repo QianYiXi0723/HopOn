@@ -2663,18 +2663,24 @@ async function saveTimes(times){
   }
 }
 
-async function saveWeekly(){
-  const enabled = !!(document.getElementById('weekly-toggle') || {}).checked;
-  const times = [...document.querySelectorAll('#weekly-times .chip-time')]
+/* 周常保存统一入口（照抄自定义提醒 postJSON→ok→toast→render 模式）：
+   显式 kind:'weekly' 让后端不再靠字段名猜路由，避免误走 check_times 报「times 必须是数组」。
+   times/enabled 省略时从当前 DOM 读（供开关 change 用）。 */
+function weeklyTimesFromDom(){
+  return [...document.querySelectorAll('#weekly-times .chip-time')]
     .map(function(el){ return el.textContent.trim(); })
     .filter(function(t){ return /^\d{1,2}:\d{2}$/.test(t); });
+}
+async function saveWeekly(times, enabled){
+  if (times === undefined) times = weeklyTimesFromDom();
+  if (enabled === undefined) enabled = !!(document.getElementById('weekly-toggle') || {}).checked;
+  const payload = {
+    kind: 'weekly', weekly_reminder_enabled: enabled, weekly_reminder_times: times
+  };
   try {
-    const d = await postJSON('/api/schedule', {
-      weekly_reminder_enabled: enabled, weekly_reminder_times: times
-    });
+    const d = await postJSON('/api/schedule', payload);
     if (!d.ok) { toast(d.message || '保存失败', true); return false; }
     renderSchedule(d, true);
-    toast(d.message || '已保存');
     return true;
   } catch (e) {
     toast('保存失败：' + e, true);
@@ -2714,33 +2720,21 @@ document.getElementById('btn-add-time').addEventListener('click', addTime);
   const toggle = document.getElementById('weekly-toggle');
   const addBtn = document.getElementById('weekly-time-add');
   const box = document.getElementById('weekly-times');
-  if (toggle) toggle.addEventListener('change', saveWeekly);
+  if (toggle) toggle.addEventListener('change', function(){ saveWeekly(); });
   if (addBtn) addBtn.addEventListener('click', async function(){
     const input = document.getElementById('weekly-new-time');
     const value = (input.value || '').trim();
     if (!value) { toast('请先选择时间', true); return; }
-    const cur = [...document.querySelectorAll('#weekly-times .chip-time')]
-      .map(function(el){ return el.textContent.trim(); });
+    const cur = weeklyTimesFromDom();
     if (cur.length >= 5) { toast('最多 5 个提醒时刻', true); return; }
     if (cur.indexOf(value) >= 0) { toast('这个时间点已经有了', true); return; }
-    const enabled = !!toggle?.checked;
-    const d = await postJSON('/api/schedule', {
-      weekly_reminder_enabled: enabled, weekly_reminder_times: cur.concat([value])
-    });
-    if (d.ok) { renderSchedule(d, true); toast(d.message || '已添加'); }
-    else toast(d.message || '保存失败', true);
+    if (await saveWeekly(cur.concat([value]))) toast('已添加');
   });
   if (box) box.addEventListener('click', async function(e){
     const del = e.target.closest('[data-weekly-remove]');
     if (!del) return;
-    const cur = [...document.querySelectorAll('#weekly-times .chip-time')]
-      .map(function(el){ return el.textContent.trim(); });
-    const d = await postJSON('/api/schedule', {
-      weekly_reminder_enabled: !!(toggle && toggle.checked),
-      weekly_reminder_times: cur.filter(function(t){ return t !== del.dataset.weeklyRemove; })
-    });
-    if (d.ok) { renderSchedule(d, true); toast(d.message || '已删除'); }
-    else toast(d.message || '保存失败', true);
+    const cur = weeklyTimesFromDom();
+    if (await saveWeekly(cur.filter(function(t){ return t !== del.dataset.weeklyRemove; }))) toast('已删除');
   });
 })();
 /* 时间轴点击落点：点击位置换算成分钟（0–1439，四舍五入到整分），

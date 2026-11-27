@@ -4036,7 +4036,11 @@ class Handler(BaseHTTPRequestHandler):
             payload = self._read_json_body()
             if payload is not None:
                 try:
-                    if "weekly_reminder_times" in payload:
+                    # 2026-11-27：显式 kind 路由，避免周常请求字段名丢失时误走
+                    # check_times 分支报「times 必须是数组」。无 kind 的旧请求仍按字段推断。
+                    is_weekly = (payload.get('kind') == 'weekly'
+                                 or ('kind' not in payload and 'weekly_reminder_times' in payload))
+                    if is_weekly:
                         self._json(save_weekly_reminder(
                             payload.get("weekly_reminder_enabled"),
                             payload.get("weekly_reminder_times")))
