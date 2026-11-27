@@ -779,10 +779,16 @@
               <span class="set-end"><label class="toggle" id="weekly-toggle-label" onclick="event.stopPropagation()"><input type="checkbox" id="weekly-toggle"><i></i></label></span>
             </summary>
             <div class="set-body">
-              <div class="hint">提醒时刻（最多 5 个，可留空=只随日常推送带一句）：</div>
+              <div class="hint">提醒时刻（最多 5 个，按星期几定时）：</div>
               <div class="chips" id="weekly-times"></div>
               <div class="row3 has-spin">
-                <input type="time" id="weekly-new-time" value="20:00" step="60">
+                <select id="weekly-new-weekday">
+                  <option value="0">周一</option><option value="1">周二</option>
+                  <option value="2">周三</option><option value="3">周四</option>
+                  <option value="4">周五</option><option value="5">周六</option>
+                  <option value="6" selected>周日</option>
+                </select>
+                <input type="time" id="weekly-new-time" value="18:00" step="60">
                 <button id="weekly-time-add" class="btn">添加</button>
               </div>
             </div>

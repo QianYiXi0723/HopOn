@@ -108,9 +108,10 @@ def run():
     # 前端：唯一 POST 入口 saveWeekly 带 kind:'weekly'，三处操作都走它（不再各自 postJSON）
     sw = js[js.find('async function saveWeekly('):js.find('async function addTime(')]
     check('test_frontend_kind_in_saveWeekly', "kind: 'weekly'" in sw)
+    # 开关 change 现在带前端预填逻辑（6|18:00），但依然只走 saveWeekly
     check('test_frontend_all_via_saveWeekly',
-          "addEventListener('change', function(){ saveWeekly(); })" in js and
-          js.count('await saveWeekly(') >= 2 and
+          "addEventListener('change'" in js and "saveWeekly()" in js and
+          js.count('saveWeekly(') >= 3 and
           'postJSON(\'/api/schedule\', {\n      weekly_reminder_enabled' not in js)
 
 

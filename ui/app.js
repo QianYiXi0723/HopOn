@@ -1623,12 +1623,15 @@ function renderSchedule(d, force){
   const wBox = document.getElementById('weekly-times');
   if (wBox) {
     wBox.innerHTML = wTimes.length
-      ? wTimes.map(function(t){
+      ? wTimes.map(function(slot){
+          const parts = String(slot).split('|');
+          const wd = Number(parts[0]), hm = parts[1] || '';
+          const label = WD_LABELS[wd] || '周?';
           return '<span class="chip">' +
-            '<span class="chip-time">' + t + '</span>' +
-            '<button title="删除" data-weekly-remove="' + t + '">×</button></span>';
+            '<span class="chip-time" data-weekly-slot="' + slot + '">' + label + ' ' + hm + '</span>' +
+            '<button title="删除" data-weekly-remove="' + slot + '">×</button></span>';
         }).join('')
-      : '<span class="chip empty">留空=只随日常推送</span>';
+      : '<span class="chip empty">未设置提醒时刻</span>';
   }
   /* cron-job.org「next runs」范式：今天还剩哪几轮由服务端算好带来
      （today_next，服务器时钟口径）；字段缺失（后端未换血）时静默隐藏 */
@@ -2664,10 +2667,11 @@ async function saveTimes(times){
 /* 周常保存统一入口（照抄自定义提醒 postJSON→ok→toast→render 模式）：
    显式 kind:'weekly' 让后端不再靠字段名猜路由，避免误走 check_times 报「times 必须是数组」。
    times/enabled 省略时从当前 DOM 读（供开关 change 用）。 */
+var WD_LABELS = ['周一','周二','周三','周四','周五','周六','周日'];
 function weeklyTimesFromDom(){
   return [...document.querySelectorAll('#weekly-times .chip-time')]
-    .map(function(el){ return el.textContent.trim(); })
-    .filter(function(t){ return /^\d{1,2}:\d{2}$/.test(t); });
+    .map(function(el){ return el.dataset.weeklySlot || ''; })
+    .filter(function(t){ return /^[0-6]\|\d{1,2}:\d{2}$/.test(t); });
 }
 async function saveWeekly(times, enabled){
   if (times === undefined) times = weeklyTimesFromDom();
@@ -2718,15 +2722,23 @@ document.getElementById('btn-add-time').addEventListener('click', addTime);
   const toggle = document.getElementById('weekly-toggle');
   const addBtn = document.getElementById('weekly-time-add');
   const box = document.getElementById('weekly-times');
-  if (toggle) toggle.addEventListener('change', function(){ saveWeekly(); });
+  if (toggle) toggle.addEventListener('change', function(){
+    // 前端预填：打开开关且无时间点时，默认周日 18:00（2026-11-27 用户拍板）
+    const cur = weeklyTimesFromDom();
+    if (toggle.checked && cur.length === 0) { saveWeekly(['6|18:00'], true); return; }
+    saveWeekly();
+  });
   if (addBtn) addBtn.addEventListener('click', async function(){
     const input = document.getElementById('weekly-new-time');
+    const wdSel = document.getElementById('weekly-new-weekday');
     const value = (input.value || '').trim();
     if (!value) { toast('请先选择时间', true); return; }
+    const wd = wdSel ? wdSel.value : '6';
+    const slot = wd + '|' + value;
     const cur = weeklyTimesFromDom();
     if (cur.length >= 5) { toast('最多 5 个提醒时刻', true); return; }
-    if (cur.indexOf(value) >= 0) { toast('这个时间点已经有了', true); return; }
-    if (await saveWeekly(cur.concat([value]))) toast('已添加');
+    if (cur.indexOf(slot) >= 0) { toast('这个时间点已经有了', true); return; }
+    if (await saveWeekly(cur.concat([slot]))) toast('已添加');
   });
   if (box) box.addEventListener('click', async function(e){
     const del = e.target.closest('[data-weekly-remove]');
