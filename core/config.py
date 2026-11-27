@@ -117,6 +117,9 @@ class ConfigError(Exception):
 # 默认配置（首次运行据此生成 config.json，也是配置示例的单一来源）
 # --------------------------------------------------------------------------- #
 
+#: 周常提醒默认时间点：周日 18:00（wd 0=周一..6=周日，对齐 datetime.weekday()）
+DEFAULT_WEEKLY_REMINDER_TIMES = ["6|18:00"]
+
 DEFAULT_CONFIG: Dict[str, Any] = {
     "app": {
         "test_mode": TEST_MODE_AUTO,
@@ -861,8 +864,12 @@ def _parse_check_times(raw: Any) -> List[str]:
     return sorted(result)
 
 
+_WEEKLY_SLOT_PATTERN = __import__('re').compile(r'^([0-6])\|([01]\d|2[0-3]):[0-5]\d$')
+
+
 def _parse_weekly_reminder_times(raw: Any) -> List[str]:
-    """周常统一提醒时间点（#2 2026-11-27）：允许空列表；HH:MM、≤5、去重保序。"""
+    """周常提醒（按星期几，2026-11-27）：元素 "<wd>|<HH:MM>"，wd 0=周一..6=周日；
+    ≤5、去重、按(wd,hm)排序。老格式裸 HH:MM 直接重置为默认周日18点（用户拍板）。"""
     if raw is None:
         return []
     if not isinstance(raw, list):
@@ -870,14 +877,17 @@ def _parse_weekly_reminder_times(raw: Any) -> List[str]:
     result: List[str] = []
     for item in raw:
         text = str(item).strip()
-        if not TIME_PATTERN.match(text):
-            raise ConfigError(f"app.weekly_reminder_times 中的 \"{text}\" 不是合法的 HH:MM 时间")
-        if text not in result:
-            result.append(text)
+        if _WEEKLY_SLOT_PATTERN.match(text):
+            if text not in result:
+                result.append(text)
+            continue
+        # 老格式裸 HH:MM → 整体重置为默认（不保留老值，用户拍板）
+        if TIME_PATTERN.match(text):
+            return list(DEFAULT_WEEKLY_REMINDER_TIMES)
+        raise ConfigError(f'app.weekly_reminder_times 中的 "{text}" 不是合法的 "周几|HH:MM"')
     if len(result) > 5:
         raise ConfigError("app.weekly_reminder_times 最多 5 个时间点")
-    # HH:MM 定宽，字典序=时间序；按时间先后排，不按添加顺序（2026-11-27 用户要求）
-    result.sort()
+    result.sort(key=lambda s: (int(s.split('|')[0]), s.split('|')[1]))
     return result
 
 

@@ -35,16 +35,20 @@ def run():
     parse = getattr(cfg, '_parse_weekly_reminder_times', None)
     check('test_parse_times_exists', parse is not None)
     if parse:
-        check('test_parse_times_ok', parse(['08:30', '20:00', '08:30']) == ['08:30', '20:00'])
-        # 2026-11-27：时间点按时间顺序排（HH:MM 定宽，字典序=时间序），不按添加顺序
-        check('test_parse_times_sorted', parse(['20:00', '14:00', '23:00']) == ['14:00', '20:00', '23:00'])
+        # 2026-11-27 改按星期几定时：元素 "<wd>|<HH:MM>"，wd 0=周一..6=周日
+        check('test_parse_times_ok', parse(['6|18:00', '2|09:30', '6|18:00']) == ['2|09:30', '6|18:00'])
+        # 按 (wd, hm) 排序，不按添加顺序
+        check('test_parse_times_sorted', parse(['6|18:00', '0|20:00', '3|08:00']) == ['0|20:00', '3|08:00', '6|18:00'])
+        check('test_default_weekly_times', getattr(cfg, 'DEFAULT_WEEKLY_REMINDER_TIMES', None) == ['6|18:00'])
+        # 老格式裸 HH:MM 直接重置为默认周日18点（用户拍板）
+        check('test_parse_legacy_reset', parse(['18:00']) == ['6|18:00'])
         try:
-            parse(['99:99'])
+            parse(['7|18:00'])  # wd 越界
             check('test_parse_times_invalid', False)
         except cfg.ConfigError:
             check('test_parse_times_invalid', True)
         try:
-            parse([f'{h:02d}:00' for h in range(10)])
+            parse([f'{wd}|18:00' for wd in range(7)])  # 7 个不同项 > 5
             check('test_parse_times_max5', False)
         except cfg.ConfigError:
             check('test_parse_times_max5', True)
