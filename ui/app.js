@@ -2963,7 +2963,7 @@ function rlSelect(t){
  * 顺序存 localStorage（rl-order-*），不碰后端数据契约。
  * 复用上面标尺圆点的 pointer 范式：阈值防误触、setPointerCapture、
  * Esc/pointercancel 回滚、松手才提交最终顺序。
- * 位置抽象成一维 id 数组；网格用 swap、单列列表用 shift。
+ * 位置抽象成一维 id 数组；一律用 shift 插入式（其余卡保持相对顺序，2026-11-27 用户裁决网格不再 swap 互换）。
  * ======================================================================== */
 
 /* 读顺序：过滤已不存在的 id（账号解绑），新出现的 id 按 validIds 默认序补齐 */
@@ -3169,7 +3169,7 @@ function bindGcardsSort(){
       return Array.prototype.slice.call(grid.querySelectorAll('[data-sort-id]'))
         .map(function(el){ return { id: el.getAttribute('data-sort-id'), el: el }; });
     },
-    mode: 'swap',
+    mode: 'shift',
     onCommit: function(ids, key, fromIds){ askSyncOrder(ids, fromIds); }
   });
 }
@@ -3188,7 +3188,7 @@ function bindLiveSort(){
       return Array.prototype.slice.call(grid.querySelectorAll('[data-sort-id]'))
         .map(function(el){ return { id: el.getAttribute('data-sort-id'), el: el }; });
     },
-    mode: 'swap',
+    mode: 'shift',
     onCommit: function(ids){ saveOrder('rl-order-live', ids); }
   });
 }

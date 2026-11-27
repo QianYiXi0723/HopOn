@@ -39,6 +39,11 @@ def run(stage=2):
     check('D6a 重绘后重新绑定 makeSortable', 'bindGcardsSort' in APP)
     import re
     check('D6a .gcard 光标 grab', bool(re.search(r'\.gcard\{[^}]*cursor:grab', CSS)))
+    # 2026-11-27 用户裁决：网格拖动改为插入式（shift），其余卡保持相对顺序，不再互换
+    gcards = APP[APP.find('function bindGcardsSort'):APP.find('function bindGcardsSort') + 700]
+    live = APP[APP.find('function bindLiveSort'):APP.find('function bindLiveSort') + 700]
+    check('D-drag 日常概览网格 shift（保持相对顺序）', "mode: 'shift'" in gcards)
+    check('D-drag 实时体力网格 shift（保持相对顺序）', "mode: 'shift'" in live)
 
     if stage >= 3:
         # ---------- Task3 提醒行 ----------
