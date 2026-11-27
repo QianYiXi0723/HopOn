@@ -82,7 +82,7 @@ def run():
     JS = (BASE / "ui" / "app.js").read_text(encoding="utf-8")
     check("B19 周常抽屉有星期下拉", 'id="weekly-new-weekday"' in HTML)
     check("B19 周常抽屉时间默认18点", 'id="weekly-new-time" value="18:00"' in HTML)
-    check("B19 周常文案改按星期几", "留空=只随日常推送" not in HTML and "按星期几定时" in HTML)
+    check("B19 周常文案无旧提示", "留空=只随日常推送" not in HTML and "提醒时刻（最多 5 个）：" in HTML)
     check("B19 JS 有星期标签", "WD_LABELS" in JS and "周日" in JS)
     check("B19 JS chip 显示星期", "WD_LABELS[" in JS)
     check("B19 JS 读取星期下拉", "weekly-new-weekday" in JS)
