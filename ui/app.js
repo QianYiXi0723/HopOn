@@ -3098,7 +3098,9 @@ function renderOverview(){
   const box = document.getElementById('h-stats');
   if (!box) return;
   const games = (lastHistory && lastHistory.games) || [];
-  const dailies = (dlState.items || []).filter(function(it){ return it.planned_today !== false; });
+  const dailies = (dlState.items || []).filter(function(it){
+    return it.enabled !== false && it.planned_today !== false;
+  });
   const byId = {};
   games.forEach(function(g){ byId[g.game || g.id] = { kind: 'game', data: g }; });
   dailies.forEach(function(it){ byId[it.id] = { kind: 'daily', data: it }; });
