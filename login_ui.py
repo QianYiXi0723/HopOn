@@ -1304,7 +1304,17 @@ def _normalize_times(times: Any) -> List[str]:
         raise ValueError("至少要保留一个时间点")
     if len(result) > 12:
         raise ValueError("时间点最多 12 个")
-    return sorted(result)
+    result = sorted(result)
+    # 2026-11-28：相邻巡查间隔不得小于 1 小时——高频查询容易触发风控。
+    # 不写在界面上，只在保存时拦下并提示（用户拍板）。
+    for prev, cur in zip(result, result[1:]):
+        ph, pm = (int(x) for x in prev.split(":"))
+        ch, cm = (int(x) for x in cur.split(":"))
+        if (ch * 60 + cm) - (ph * 60 + pm) < 60:
+            raise ValueError(
+                "两个巡查时间点间隔不能小于 1 小时，高频查询容易触发风控"
+            )
+    return result
 
 
 def daemon_status() -> Dict[str, Any]:
@@ -1355,6 +1365,9 @@ def schedule_status() -> Dict[str, Any]:
     return {
         "ok": True,
         "times": times,
+        "weekly_reminder_enabled": _normalize_bool(
+            app.get("weekly_reminder_enabled"), False),
+        "weekly_reminder_times": [str(t) for t in (app.get("weekly_reminder_times") or [])],
         "today_next": today_next,
         "catch_up_minutes": _normalize_catch_up(app.get("catch_up_minutes")),
         "catch_up_enabled": _normalize_bool(app.get("catch_up_enabled"), True),
@@ -1592,6 +1605,7 @@ def custom_dailies_status() -> Dict[str, Any]:
             "name": str(it.get("name") or ""),
             "mode": str(it.get("mode") or "merged"),
             "time": str(it.get("time") or ""),
+            "times": dailies._times(it),   # 多时刻（2026-11-25）：空=用 time 单时刻
             "reset": it["reset"],
             "template": str(it.get("template") or ""),
             "enabled": bool(it.get("enabled", True)),
@@ -1667,7 +1681,18 @@ def custom_dailies_update(payload: Dict[str, Any]) -> Dict[str, Any]:
     if mode not in ("merged", "standalone"):
         mode = "merged"
     time_s = str(payload.get("time") or "").strip()
-    if mode == "standalone" and not re.match(r"^\d{1,2}:\d{2}$", time_s):
+    # 多时刻（2026-11-25）：standalone 可用 times[]（≤5 合法 HH:MM 去重），
+    # 或退回落单 time；merged 清空。
+    times_list: List[str] = []
+    raw_times = payload.get("times")
+    if mode == "standalone" and isinstance(raw_times, list):
+        for t in raw_times:
+            ts = str(t).strip()
+            if re.match(r"^\d{1,2}:\d{2}$", ts) and ts not in times_list:
+                times_list.append(ts)
+            if len(times_list) >= 5:
+                break
+    if mode == "standalone" and not times_list and not re.match(r"^\d{1,2}:\d{2}$", time_s):
         raise ValueError("独立时刻需要有效的 HH:MM")
     if mode == "merged":
         time_s = ""
@@ -1688,7 +1713,7 @@ def custom_dailies_update(payload: Dict[str, Any]) -> Dict[str, Any]:
         from datetime import datetime as _dt2
 
         items.append({"id": f"cd-{_uuid.uuid4().hex[:8]}", "name": name,
-                      "mode": mode, "time": time_s, "reset": reset_s,
+                      "mode": mode, "time": time_s, "times": times_list, "reset": reset_s,
                       "template": template, "enabled": enabled, "days": days,
                       # 创建时间（2026-11-18）：报表「开始记录前」地板的锚点——
                       # 新建项的过去画 ⋯ 而不是 ✗ 漏打
@@ -1698,8 +1723,8 @@ def custom_dailies_update(payload: Dict[str, Any]) -> Dict[str, Any]:
         hit = next((it for it in items if str(it.get("id")) == item_id), None)
         if hit is None:
             raise ValueError("要编辑的项不存在")
-        hit.update({"name": name, "mode": mode, "time": time_s, "reset": reset_s,
-                    "template": template, "enabled": enabled, "days": days})
+        hit.update({"name": name, "mode": mode, "time": time_s, "times": times_list,
+                    "reset": reset_s, "template": template, "enabled": enabled, "days": days})
     else:
         raise ValueError(f"未知 action：{action}")
 
@@ -1793,14 +1818,20 @@ _LIVE_AUTO_REFRESH_MINUTES = 10
 #: 五游戏接口（风控面翻倍）并交错写同一磁盘缓存。持锁做二次新鲜度判定，
 #: 等锁期间别人刷完就直接吃他的结果。
 _LIVE_LOCK = threading.Lock()
+
+#: 更新安装单飞闸（2026-11-23 对照 Velopack 全局锁文件同款）：install 端点
+#: 从「收到请求」到「引擎自杀」有 1.5 秒+ 窗口，UI 连点/重试会 POST 两次——
+#: 两次 spawn 两个 Updater 并发覆盖同一安装根。锁持有到引擎自杀为止（进程
+#: 死亡锁自然消失）；错误路径显式释放。
+_INSTALL_LOCK = threading.Lock()
 #: 磁盘缓存：服务重启后也能秒回上一次的结果，页面冷启动绝不该现场打接口
 _LIVE_DISK_CACHE = USER_DIR / "data" / "live_cache.json"
-#: 同一款游戏两次真实查询的最小间隔（秒）。2026-11-16 用户实测：F5 与连续切
-#: 监控开关会在一分钟内对同一 gid 打多次私有接口，只靠 45 秒进程缓存挡不住。
-#: 与 45 秒 TTL 叠加而非替换：0-45s 吃进程缓存，45-90s 走间隔护栏回放磁盘缓存，
-#: ≥90s 才放行真查。force 也不例外（refresh=1 ≠ 不限频）。
-_LIVE_MIN_INTERVAL_SECONDS = 90
-#: gid -> 上次真实发起查询的 time.time()（进程内，不落盘——落盘会引入新的文件锁问题）
+#: 同一款游戏两次真实查询的最小间隔（秒）。2026-11-28 升级为 300 秒（5 分钟），
+#: 与 daemon 巡查/手动/后台刷新共用 core.query_cooldown 落盘账本（跨进程）。
+#: 与 45 秒 TTL 叠加而非替换：0-45s 吃进程缓存，45-300s 走统一冷却回放磁盘缓存，
+#: ≥300s 才放行真查。force 也不例外（refresh=1 ≠ 不限频）。
+_LIVE_MIN_INTERVAL_SECONDS = 300
+#: gid -> 上次真实发起查询的 time.time()（进程内镜像，与统一账本同步；旧测试仍读它）
 _LIVE_LAST_QUERY: Dict[str, float] = {}
 
 
@@ -2191,14 +2222,20 @@ def live_status(force: bool = False, family: Optional[str] = None,
             payload["cached"] = True
             return _annotate_live_cool(_filter_live_games(payload, enabled), cooled)
 
-        # 90 秒最短间隔护栏：距上次真实发起查询不足间隔的 gid 本轮不查，
-        # 磁盘缓存原样回放；全部被限频就直接回磁盘缓存（ok 恒为 true）。
+        # 统一查询冷却（2026-11-28）：与 daemon 巡查/手动/后台刷新共用落盘账本，
+        # 距上次真实查询不足 300 秒的 gid 本轮不查，磁盘缓存原样回放；
+        # 全部被限频就直接回磁盘缓存（ok 恒为 true）。
         # 风控冷却（1034/10041 账本）是另一条独立护栏，两者互不掺和。
+        from core import query_cooldown as _qc
         now_ts = time.time()
-        skip_gids = {
-            a.game for a in cfg.accounts
-            if now_ts - float(_LIVE_LAST_QUERY.get(a.game, 0.0)) < _LIVE_MIN_INTERVAL_SECONDS
-        }
+        all_gids = [a.game for a in cfg.accounts]
+        allowed_gids = _qc.allowed(all_gids)
+        skip_gids = set(all_gids) - set(allowed_gids)
+        # 同步进程内镜像（旧测试与 _annotate 读它）
+        for gid in allowed_gids:
+            _LIVE_LAST_QUERY.pop(gid, None)
+        for gid in skip_gids:
+            _LIVE_LAST_QUERY.setdefault(gid, now_ts)
         throttled_gids: List[str] = []
         if skip_gids:
             kept_accounts = [a for a in cfg.accounts if a.game not in skip_gids]
@@ -2225,7 +2262,8 @@ def live_status(force: bool = False, family: Optional[str] = None,
         statuses = collect_statuses(cfg)
 
         # 间隔记账：真实发起过查询的 gid 记 now（成功失败都算——护栏保护的是
-        # 「打接口」这个动作本身）；必须在 _LIVE_LOCK 内、写缓存之前
+        # 「打接口」这个动作本身）。统一账本由 collect_statuses 内部唯一写入；
+        # 这里只同步进程内镜像供旧测试/_annotate 读，不再重复 mark。
         sent_at = time.time()
         for _acc in cfg.accounts:
             _LIVE_LAST_QUERY[_acc.game] = sent_at
@@ -2359,6 +2397,23 @@ def save_schedule(times: Any) -> Dict[str, Any]:
     result = schedule_status()
     result["message"] = f"已保存 {len(normalized)} 个时间点"
     logger.info("时间点已更新：%s", "、".join(normalized))
+    return result
+
+
+def save_weekly_reminder(enabled: Any, times: Any) -> Dict[str, Any]:
+    """保存周常统一提醒（#2 2026-11-27）：开关默认关闭、时间点≤5。"""
+    from core.config import parse_config, _parse_weekly_reminder_times
+
+    normalized = _parse_weekly_reminder_times(times)
+    raw = load_raw_config()
+    if not isinstance(raw.get("app"), dict):
+        raw["app"] = {}
+    raw["app"]["weekly_reminder_enabled"] = _normalize_bool(enabled, False)
+    raw["app"]["weekly_reminder_times"] = normalized
+    parse_config(raw, source=CONFIG_PATH)   # 写盘前复检，不写坏 config
+    save_raw_config(raw)
+    result = schedule_status()
+    result["message"] = f"周常提醒已保存（{len(normalized)} 个时间点）"
     return result
 
 
@@ -3110,7 +3165,28 @@ def _diag_collect_secrets() -> List[str]:
     return [t for t in found if t]
 
 
-def diag_export() -> Dict[str, Any]:
+def _diag_body(path: Path) -> str:
+    """读更新链状态文件；不存在或空时给明确占位，不裸空（2026-11-24 规范审查）。
+
+    诊断包里裸 0 字节文件看起来像采集失败；更新成功后 download_state.json
+    本就为空，应如实标注「本次无数据」而非让人误判。
+    """
+    if not path.exists():
+        return "[本次无数据] 文件不存在"
+    body = path.read_text(encoding="utf-8")
+    return body if body.strip() else "[本次无数据] 文件为空"
+
+
+def _manifest_line(arc_name: str, text: str, desc: str) -> str:
+    """MANIFEST 单行：报字节数，与 ZIP 内 encode('utf-8') 落盘口径一致。
+
+    此前用 len(text) 报字符数，中文 1 字符=3 字节，声明与实际对不上，
+    核包时会误判「文件被改过」（2026-11-24 规范审查缺陷1）。
+    """
+    return f"  {arc_name}  {len(text.encode('utf-8'))} 字节  — {desc}"
+
+
+def diag_export(target_dir: object = None) -> Dict[str, Any]:
     """一键导出脱敏诊断包（2026-11-11 第一队列 #3）。
 
     模仿 sosreport/must-gather 的「收集-脱敏-附单」三段式 + CouchMode 的
@@ -3209,8 +3285,7 @@ def diag_export() -> Dict[str, Any]:
     for arc_name, data_file in (("download_state.json", USER_DIR / "data" / "download_state.json"),
                                 ("update_check.json", USER_DIR / "data" / "update_check.json")):
         try:
-            body = data_file.read_text(encoding="utf-8") if data_file.exists() else ""
-            entries.append([arc_name, body, f"更新链状态原文（{data_file.name}）"])
+            entries.append([arc_name, _diag_body(data_file), f"更新链状态原文（{data_file.name}）"])
         except OSError as exc:
             entries.append([arc_name, f"[读取失败: {exc}]", "更新链状态原文（读取失败）"])
 
@@ -3273,7 +3348,7 @@ def diag_export() -> Dict[str, Any]:
     # MANIFEST（透明化：逐文件说明 + 行数）
     man_rows = ["HopOn 诊断包内容清单", ""]
     for arc_name, text, desc in entries:
-        man_rows.append(f"  {arc_name}  {len(text)} 字符  — {desc}")
+        man_rows.append(_manifest_line(arc_name, text, desc))
     if warnings:
         man_rows.append("")
         man_rows.append("警告: " + "; ".join(warnings))
@@ -3285,12 +3360,16 @@ def diag_export() -> Dict[str, Any]:
     if len(empty) == len([e for e in entries if e[0] != "MANIFEST.txt"]):
         return {"ok": False, "message": "诊断包内容全为空，已中止导出（请检查日志目录）。"}
 
-    # 落盘：桌面优先，异常回退数据目录
+    # 落盘：用户所选目录 > 桌面 > 数据目录兜底（块B 2026-11-24）
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    target_dir = Path.home() / "Desktop"
-    if not target_dir.is_dir():
-        target_dir = USER_DIR / "diagnostics"
-        target_dir.mkdir(parents=True, exist_ok=True)
+    chosen = str(target_dir).strip() if isinstance(target_dir, str) else ""
+    if chosen and os.path.isdir(chosen):
+        target_dir = Path(chosen)
+    else:
+        target_dir = Path.home() / "Desktop"
+        if not target_dir.is_dir():
+            target_dir = USER_DIR / "diagnostics"
+            target_dir.mkdir(parents=True, exist_ok=True)
     zip_path = target_dir / f"HopOn_Diagnostics_{stamp}.zip"
     try:
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -3303,6 +3382,71 @@ def diag_export() -> Dict[str, Any]:
     return {"ok": True, "path": str(zip_path), "files": [e[0] for e in entries],
             "empty": empty, "warnings": warnings,
             "message": f"诊断包已导出：{zip_path}"}
+
+
+def _diag_reveal_target(path: object) -> Optional[str]:
+    """把「打开所在文件夹」请求里的 path 收敛成可安全定位的诊断包 zip。
+
+    安全边界（2026-11-24 块A）：前端 path 可能来自 URL/误传/注入，绝不能
+    拿 explorer 去定位任意文件。只接受真实存在的、按本工具命名规则生成的
+    诊断包 zip（HopOn_Diagnostics_YYYYMMDD_HHMMSS.zip）；其余一律 None。
+    """
+    import re as _re
+
+    if not isinstance(path, str) or not path:
+        return None
+    name = os.path.basename(path)
+    if not _re.fullmatch(r"HopOn_Diagnostics_\d{8}_\d{6}\.zip", name):
+        return None
+    try:
+        candidate = Path(path)
+        if not candidate.is_file():
+            return None
+    except (OSError, ValueError):
+        return None
+    return str(candidate)
+
+
+def _diag_pick_folder(initial_dir: object, runner=None) -> Optional[str]:
+    """弹 Windows 原生「选择文件夹」对话框，返回用户选中的目录；取消返回 None。
+
+    引擎便携 Python 无 tkinter，改用系统自带 PowerShell 的 FolderBrowserDialog：
+    - 零新依赖、不写临时脚本、三运行模式通用；
+    - runner(cmd, timeout)->(stdout, stderr) 可注入测试（默认真跑 PowerShell）。
+    初始目录做单引号转义（PowerShell 里 ' 用 '' 表示），防路径注入。
+    """
+    import subprocess as _sp
+
+    if runner is None:
+        def runner(cmd, timeout):
+            proc = _sp.run(cmd, capture_output=True, text=True, timeout=timeout)
+            return proc.stdout, proc.stderr
+
+    initial = str(initial_dir or "").strip()
+    if not initial or not os.path.isdir(initial):
+        initial = str(Path.home())
+    safe = initial.replace("'", "''")
+    # 纯 ASCII 命令体：中文放 Python 侧输出，避免 PS 5.1 无 BOM 的 GBK 解码坑。
+    ps = (
+        "Add-Type -AssemblyName System.Windows.Forms;"
+        "$d=New-Object System.Windows.Forms.FolderBrowserDialog;"
+        "$d.SelectedPath='%s';"
+        "if($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){"
+        "Write-Output ('PICKED|'+$d.SelectedPath)}" % safe
+    )
+    ps_path = str(Path(os.environ.get("WINDIR", r"C:\Windows")) /
+                  "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+    cmd = [ps_path, "-NoProfile", "-STA", "-Command", ps]
+    try:
+        out, _err = runner(cmd, 300)  # 用户最多 5 分钟做选择
+    except Exception:  # noqa: BLE001 - 超时/未找到/对话框异常都当取消
+        return None
+    for line in (out or "").splitlines():
+        line = line.strip()
+        if line.startswith("PICKED|"):
+            picked = line[len("PICKED|"):].strip()
+            return picked or None
+    return None
 
 
 def _try_current_version() -> str:
@@ -3328,7 +3472,13 @@ def av_check() -> Dict[str, Any]:
     import subprocess as _sp
 
     _NOWIN = 0x08000000 if os.name == "nt" else 0
-    install_root = Path(__file__).resolve().parent.parent
+    # 安装根必须走 core.paths.install_root()（= app_root，脚本模式=仓库根；
+    # engine 发行版=engine 上级）。2026-11-26 修：原写 Path(__file__).parent.parent，
+    # 脚本模式下多退一级到 E:\Apps，那里当然没有 HopOn.exe → 把「文件全在」
+    # 误报成「缺失 4 个关键文件，疑似被杀软拦截」。core/paths.py 明文禁止
+    # 各处自行 Path(__file__) 推导根目录。
+    from core.paths import install_root as _install_root
+    install_root = _install_root()
     targets = [
         ("HopOn.exe", install_root / "HopOn.exe"),
         ("engine\\python\\pythonw.exe",
@@ -3482,6 +3632,22 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, _render_page().encode("utf-8"), "text/html; charset=utf-8")
             return
 
+        if parsed.path == "/api/mobile/status":
+            from core.mobile_gateway import get_active_gateway
+            self._json({"ok": True, "enabled": get_active_gateway() is not None})
+            return
+
+        if parsed.path == "/api/mobile/pair-qr":
+            # 本机 UI 取配对二维码（地址+一次性码都在码里，用户不用手填）。
+            # 仅本机可访问：主控制台只绑 127.0.0.1，且此处不额外开放局域网。
+            from core.mobile_gateway import get_active_gateway, lan_ip
+            gw = get_active_gateway()
+            if gw is None:
+                self._json({"ok": False, "message": "手机访问未开启"}, 404)
+                return
+            self._json({"ok": True, **gw.issue_pair_qr(lan_ip())})
+            return
+
         if parsed.path == "/api/start":
             provider = (query.get("provider") or [""])[0]
             raw = (query.get("targets") or [""])[0]
@@ -3601,6 +3767,22 @@ class Handler(BaseHTTPRequestHandler):
             from core import update as _update
 
             self._json(_update.download_status())
+            return
+
+        if parsed.path == "/api/update/result":
+            # 一次性更新结果（2026-11-23 重做）：UI 首次加载时消费，替代前端
+            # localStorage rl-updating 标记。独立分支（非 _GET_SIMPLE_ROUTES
+            # ——那是无参只读轮询端点，消费型 GET 放进去会被首轮轮询吞掉）。
+            # 读后即清（take_update_result），幂等：拿不到返回 present=False，
+            # 前端不报错、下次加载再试（BUG A 教训）。
+            from core import update as _update
+
+            try:
+                result = _update.take_update_result()
+                self._json({"ok": True, "present": result is not None,
+                            "result": result, "current": _update.current_version()})
+            except Exception as exc:  # noqa: BLE001
+                self._json({"ok": False, "message": str(exc)[:150]})
             return
 
         if parsed.path == "/api/logtail":
@@ -3871,7 +4053,16 @@ class Handler(BaseHTTPRequestHandler):
             payload = self._read_json_body()
             if payload is not None:
                 try:
-                    self._json(save_schedule(payload.get("times")))
+                    # 2026-11-27：显式 kind 路由，避免周常请求字段名丢失时误走
+                    # check_times 分支报「times 必须是数组」。无 kind 的旧请求仍按字段推断。
+                    is_weekly = (payload.get('kind') == 'weekly'
+                                 or ('kind' not in payload and 'weekly_reminder_times' in payload))
+                    if is_weekly:
+                        self._json(save_weekly_reminder(
+                            payload.get("weekly_reminder_enabled"),
+                            payload.get("weekly_reminder_times")))
+                    else:
+                        self._json(save_schedule(payload.get("times")))
                 except ValueError as exc:
                     self._json({"ok": False, "message": str(exc)}, 400)
                 except Exception as exc:  # noqa: BLE001
@@ -4012,6 +4203,26 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"ok": False, "message": f"保存失败：{exc}"}, 500)
             return
 
+        if path == "/api/mobile/toggle":
+            payload = self._read_json_body()
+            if payload is None:
+                return
+            try:
+                from core.mobile_gateway import start_gateway, stop_gateway
+                enable = bool(payload.get("enable"))
+                result = start_gateway() if enable else stop_gateway()
+                # 写 config 让下次启动保持该状态（沿用本模块串行写锁）。
+                with _CONFIG_WRITE_LOCK:
+                    raw = load_raw_config()
+                    app = raw.setdefault("app", {})
+                    app["mobile_gateway"] = enable
+                    save_raw_config(raw)
+                self._json(result)
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("切换手机访问失败")
+                self._json({"ok": False, "message": f"切换失败：{exc}"}, 500)
+            return
+
         if path == "/api/autostart":
             payload = self._read_json_body()
             if payload is not None:
@@ -4146,6 +4357,43 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"ok": False, "error": f"登录失败：{exc}"}, 500)
             return
 
+        if path == "/api/diag/open-folder":
+            # 块A（2026-11-24）：在资源管理器中定位刚导出的诊断包 zip。
+            # path 经 _diag_reveal_target 安全收敛，只接受本工具生成的诊断包。
+            payload = self._read_json_body()
+            if payload is None:
+                return
+            target = _diag_reveal_target(payload.get("path"))
+            if target is None:
+                self._json({"ok": False, "error": "路径无效或文件不存在"}, 400)
+                return
+            try:
+                import subprocess
+
+                subprocess.Popen(["explorer", "/select,", target])
+                self._json({"ok": True, "message": "已在资源管理器中定位诊断包"})
+            except Exception as exc:  # noqa: BLE001
+                self._json({"ok": False, "error": f"打开失败：{exc}"}, 500)
+            return
+
+        if path == "/api/diag/pick-folder":
+            # 块B（2026-11-24）：弹原生「选择文件夹」对话框，返回选中目录。
+            # 对话框会阻塞本请求线程，但 HTTP 是 ThreadingHTTPServer，不挡其它请求。
+            payload = self._read_json_body()
+            if payload is None:
+                return
+            picked = _diag_pick_folder(payload.get("initial_dir"))
+            self._json({"ok": bool(picked), "dir": picked or ""})
+            return
+
+        if path == "/api/diag_export_ex":
+            # 块B：导出到用户所选目录（零参 GET /api/diag_export 保持原行为）
+            payload = self._read_json_body()
+            if payload is None:
+                return
+            self._json(diag_export(payload.get("dir")))
+            return
+
         if path == "/api/tools/open-apk-folder":
             # 资源管理器打开并选中设备信息.apk——扫码不通时的兜底获取途径
             try:
@@ -4167,11 +4415,41 @@ class Handler(BaseHTTPRequestHandler):
             # /RESTARTAPPLICATIONS 命令行覆盖 iss 指令：安装器自动关闭运行中的
             # HopOn（文件锁）、装完经 Restart Manager 重启壳——壳拉起全家，
             # 新版本上线。响应发出后本进程即将被关闭，写完就 return。
+            # 单飞闸两层（2026-11-23 对照 Velopack 全局锁；初版只靠进程内锁
+            # 是想当然——成功路径锁在端点返回时就释放了，拦不住自杀窗口）：
+            #   a) pending.install_started 时间戳（15 秒内拒绝）——覆盖
+            #      「响应已返回、引擎还活 1.5 秒才自杀」的危险窗口；
+            #   b) 进程内锁——防两个请求同时在端点里处理。
+            _install_reject = False
+            try:
+                from core import update as _update_probe
+
+                _pp = _update_probe.pending_path()
+                if _pp.exists():
+                    _raw = json.loads(_pp.read_text(encoding="utf-8"))
+                    if _raw.get("install_started") and time.time() - float(
+                            _raw.get("install_started_ts") or 0) < 15:
+                        _install_reject = True
+            except (OSError, ValueError, TypeError):
+                pass
+            if _install_reject:
+                self._json({"ok": False, "error": "更新已在进行中，请稍候几秒"}, 429)
+                return
+            if not _INSTALL_LOCK.acquire(blocking=False):
+                self._json({"ok": False, "error": "更新已在进行中，请稍候几秒"}, 429)
+                return
+            _install_locked = True
             try:
                 from core import update as _update
 
                 st = _update.download_status()
-                if st.get("stage") != "done" or not st.get("sha_ok"):
+                if st.get("stage") == "staging":
+                    # 运行期解压中（2026-11-22 staged 改造）：不拒绝任务本身，
+                    # 让前端稍后重试——此时 staging 半成品绝不能被 apply
+                    self._json({"ok": False,
+                                "error": "正在解压准备更新，请几秒后再点安装"}, 400)
+                    return
+                if st.get("stage") not in ("done", "staged") or not st.get("sha_ok"):
                     self._json({"ok": False, "error": "还没有校验通过的安装包，请先完成站内下载"}, 400)
                     return
                 # 防降级（官方验收：本地版本更高时不安装）：包名解析版本须新于当前
@@ -4201,12 +4479,14 @@ class Handler(BaseHTTPRequestHandler):
                 # 装到 C 盘、旧版还在原地（装出双份，朋友机场景）。
                 # HOPON_INSTALL_DIR 沙箱钩子（2026-11-19）保留最高优先级：
                 # 全新电脑 E2E 把安装根指进沙箱（实测事故）。
+                # 2026-11-22 staged 改造：解析收敛到 core.paths.install_root()
+                # 单源——staging 解压与安装目标必须同源（此前本端点内联读
+                # HOPON_INSTALL_DIR，而 app_root() 认 HOPON_APP_DIR，不同源）。
                 # 开发机天然保护：git 工作树根没有 HopOnUpdater.exe →
                 # 下方「更新器缺失」拒绝，工作树不会被覆盖。
-                from core.paths import app_root as _app_root
+                from core.paths import install_root as _app_root
 
-                _install_dir = Path(
-                    os.environ.get("HOPON_INSTALL_DIR") or str(_app_root()))
+                _install_dir = _app_root()
 
                 # Updater 与主程序同级。用 core.paths.app_root() 而非
                 # Path(sys.executable).parent.parent —— 后者只在安装版成立
@@ -4220,19 +4500,51 @@ class Handler(BaseHTTPRequestHandler):
                     return
 
                 try:
+                    # spawn 前写权威状态（phase=applying）：壳与 Updater 共认的
+                    # 唯一事实源。staged 态刷新它（staging 期已写 phase=staged），
+                    # done 态补写——否则壳的 Engine_Exited 感知不到更新退出，
+                    # 会把旧引擎拉回来（脏竞态）。
+                    # 单飞字段保留（15s 内第二次 install 一律 429）。
+                    _update.write_update_state(
+                        phase="applying", version=st.get("version"),
+                        asset=st.get("asset"), pkg=pkg,
+                        staged_at=st.get("staged_at") or _update._now_text(),
+                        src_pid=os.getpid(), files=st.get("files"),
+                        install_started=True, install_started_ts=time.time(),
+                    )
+                except OSError as exc:
+                    # Z34：权威文件是壳感知与单飞判据的事实源，写失败还硬闯
+                    # spawn=壳复活旧引擎+双 POST 无保护并发——拒绝安装
+                    self._json({"ok": False,
+                                "error": f"更新状态写入失败（磁盘或权限）：{exc}"}, 500)
+                    return
+                try:
                     # 关键：Updater 必须**脱离壳的 Job Object**。
                     # 壳把引擎（连带引擎派生的一切）挂进 KILL_ON_JOB_CLOSE 的 Job，
                     # 而 Updater 是引擎起的子进程 → 继承该 Job。这样 Updater 去
                     # 杀壳时会被 Job 连带杀死（2026-11-16 真机实测：日志停在
                     # 「结束占用进程」后无任何输出、backup 未清理）。
                     # CREATE_BREAKAWAY_FROM_JOB = 0x01000000 让它自成一体。
-                    subprocess.Popen(
-                        [str(_updater),
-                         "--pid", str(os.getpid()),
-                         "--root", str(_install_dir),
-                         "--pkg", pkg,
-                         "--restart"],
-                        creationflags=0x00000008 | 0x01000000)  # DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB
+                    # staged 态（2026-11-22）：staging 已由引擎运行期解压就绪，
+                    # --staged 让 Updater 跳过解压直接覆盖（黑幕只剩纯覆盖秒级）；
+                    # staging 不完整时 Updater 自动回退从 zip 解压（双保险）。
+                    _cmd = [str(_updater),
+                            "--pid", str(os.getpid()),
+                            "--root", str(_install_dir),
+                            "--pkg", pkg,
+                            "--restart"]
+                    if st.get("stage") == "staged":
+                        _cmd.append("--staged")
+                    try:
+                        subprocess.Popen(
+                            _cmd,
+                            creationflags=0x00000008 | 0x01000000)  # DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB
+                    except OSError:
+                        # Job 不许 breakaway（组策略/沙箱环境）→ 降级不带 flag：
+                        # Updater 的 DetachFromJob() 会自己从 Job 脱离（双保险
+                        # 设计，Velopack 同思路——杀壳动作绝不能因 breakaway
+                        # 被拒而整个安装失败）
+                        subprocess.Popen(_cmd, creationflags=0x00000008)  # DETACHED_PROCESS
                 except Exception as exc:  # noqa: BLE001
                     logger.exception("更新器启动失败")
                     self._json({"ok": False, "error": f"更新器启动失败：{exc}"}, 500)
@@ -4257,9 +4569,15 @@ class Handler(BaseHTTPRequestHandler):
                     os._exit(0)
 
                 threading.Thread(target=_exit_soon, daemon=True).start()
+                # 成功路径不释放锁——交给引擎自杀（进程死亡）释放，覆盖整个
+                # 1.5 秒+ 窗口；错误路径由 finally 释放。
+                _install_locked = False
             except Exception as exc:  # noqa: BLE001
                 logger.exception("静默安装发起失败")
                 self._json({"ok": False, "error": f"安装启动失败：{exc}"}, 500)
+            finally:
+                if _install_locked:
+                    _INSTALL_LOCK.release()
             return
 
         if path == "/api/update/open-folder":
@@ -4269,7 +4587,10 @@ class Handler(BaseHTTPRequestHandler):
 
                 st = _update.download_status()
                 file_path = str(st.get("file") or "")
-                if st.get("stage") != "done" or not st.get("sha_ok") or not file_path:
+                # 2026-11-23 逐行审 D14：staged 改造后 done 会升级为 staged
+                # （staged 的 file 同在）——旧条件只认 done，staged 态点
+                # 「打开文件夹」误报 404
+                if st.get("stage") not in ("done", "staged") or not st.get("sha_ok") or not file_path:
                     self._json({"ok": False, "error": "还没有校验通过的安装包"}, 404)
                     return
                 if not os.path.isfile(file_path):
@@ -4470,12 +4791,33 @@ def serve(
     )
     thread.start()
     logger.info("控制台已监听 127.0.0.1:%d", actual)
+    # staged 改造启动对账（2026-11-23 自审）：盘上 done 态但 staging 失效
+    # 时后台补解压，UI 快链自动恢复——否则 done 永远不会变 staged。
+    try:
+        from core import update as _upd_boot
+
+        _upd_boot.reconcile_on_boot()
+    except Exception:  # noqa: BLE001 - 对账失败不挡启动
+        pass
+    # 手机访问网关（2026-11-25，M1）：默认关闭，仅 config.app.mobile_gateway=True 时
+    # 才在独立端口 8766 监听。不复用主控制台 handler——它有 /api/push、/api/daemon/*
+    # 等敏感端点，绝不能暴露到局域网（见旧 tools_server.py 删除原因）。
+    gw = None
+    try:
+        if bool((load_raw_config().get("app") or {}).get("mobile_gateway")):
+            from core.mobile_gateway import start_gateway, get_active_gateway
+            start_gateway()
+            gw = get_active_gateway()
+            logger.info("手机访问已开启：独立端口 8766（默认关闭）")
+    except Exception:  # noqa: BLE001 - 网关失败不挡主控制台
+        logger.warning("手机访问网关启动失败", exc_info=True)
     return {
         "server": server,
         "port": actual,
         "url": f"http://127.0.0.1:{actual}/",
         "thread": thread,
         "tools": TOOLS_SERVER,
+        "mobile_gateway": gw,
     }
 
 
@@ -4492,6 +4834,12 @@ def stop_server(info: Optional[Dict[str, Any]]) -> None:
         server.server_close()
     except Exception:  # noqa: BLE001
         logger.debug("释放监听端口时出错（已忽略）", exc_info=True)
+    gw = (info or {}).get("mobile_gateway")
+    if gw is not None:
+        try:
+            gw.stop()
+        except Exception:  # noqa: BLE001
+            logger.debug("关闭手机网关时出错（已忽略）", exc_info=True)
 
 
 def console_alive(port: int = 8765, timeout: float = 1.5) -> bool:

@@ -113,8 +113,38 @@ def main() -> int:
     check("U0b 有可用产物 zip 作测试包", bool(PKG_CANDIDATES),
           str(PKG_CANDIDATES[-1]) if PKG_CANDIDATES else "dist/ 下无 zip")
     if not PKG_CANDIDATES:
-        return 1
-    pkg = PKG_CANDIDATES[-1]
+        # dist 里的 zip 是发版产物（make_release 才生成），日常被清理是合法
+        # 状态——缺包时 SKIP 而非 FAIL（2026-11-23 误跑清理 dist 后暴露）
+        print("\n[SKIP] dist/ 下无 zip（发版时 make_release 会生成），跳过本轮")
+        print("PASS 0 / FAIL 0")
+        return 0
+    # dist 是多会话共享目录（隔壁会话可能正在按字典序清理旧 zip）——glob 到
+    # 与 open 成功之间可能被删，逐个验证可读，全不可读则 SKIP
+    pkg = None
+    for cand in reversed(PKG_CANDIDATES):
+        try:
+            with zipfile.ZipFile(cand) as _z:
+                _z.testzip()
+            pkg = cand
+            break
+        except (OSError, zipfile.BadZipFile):
+            continue
+    if pkg is None:
+        print("\n[SKIP] dist/ 的 zip 均不可读（可能正被并行会话清理），跳过本轮")
+        print("PASS 0 / FAIL 0")
+        return 0
+    # dist 是多会话共享目录，验证成功到使用之间仍可能被删——立即复制进
+    # 本测试的临时目录，后续全部使用私有副本（与外部清理彻底解耦）
+    _sandbox0 = Path(tempfile.mkdtemp(prefix="rl_updater_pkg_"))
+    _pkg_copy = _sandbox0 / pkg.name
+    pkg_source = pkg   # 保留 dist 原始 zip：Updater 成功路径会删传入的 pkg（File.Delete(pkg)），U4+ 需重新复制
+    try:
+        shutil.copy2(pkg_source, _pkg_copy)
+        pkg = _pkg_copy
+    except OSError as exc:
+        print(f"\n[SKIP] dist zip 复制失败（正被并行会话清理）：{exc}")
+        print("PASS 0 / FAIL 0")
+        return 0
 
     sandbox = Path(tempfile.mkdtemp(prefix="rl_updater_test_"))
     try:
@@ -151,7 +181,9 @@ def main() -> int:
         after3 = tree_sig(root)
         log3 = read_log(root)
         check("U3a 退出码 0（升级成功）", rc == 0, rc)
-        check("U3b 日志含「备份完成」", "备份完成" in log3)
+        # U3b：rename 化改造（2026-11-23）后备份由替换动作本身完成，不再有
+        # 独立「备份完成」日志——旧断言过时已移除；备份语义由 U3i（成功后
+        # backup 清理）与 C6 回滚清单精确性共同覆盖
         check("U3c 日志含「覆盖完成」", "覆盖完成" in log3)
         check("U3d 日志含「校验通过」", "校验通过" in log3)
         check("U3e 日志含「升级成功」", "升级成功" in log3)
@@ -168,6 +200,16 @@ def main() -> int:
         # ---- U4 回滚（坏包：缺 engine\\daemon.py）----
         root4 = make_root(sandbox / "rb")
         bad_pkg = sandbox / "bad_pkg.zip"
+        if not pkg.is_file():
+            # U3 成功升级时 Updater 会 File.Delete(pkg) 删掉传入的 zip（成功
+            # 清场语义）——不是"外部删除者"。从 dist 原始 zip 重新复制续跑，
+            # 保证 U4 回滚（关键项）真正执行而非永远 SKIP。
+            try:
+                shutil.copy2(pkg_source, pkg)
+            except OSError as exc:
+                print(f"\n[SKIP] 重复制 pkg 失败：{exc}")
+                print("PASS 0 / FAIL 0")
+                return 0
         with zipfile.ZipFile(pkg) as zin, zipfile.ZipFile(bad_pkg, "w", zipfile.ZIP_DEFLATED) as zout:
             for item in zin.infolist():
                 if item.filename.endswith("engine/daemon.py"):
@@ -189,6 +231,68 @@ def main() -> int:
               f"不一致项={[k for k in before4 if before4[k] != after4.get(k)][:3]}")
         check("U4e 回滚后 daemon.py 仍不存在（没被凭空造出来）",
               not (root4 / "engine" / "daemon.py").exists())
+        # U4f（update-parity Task1）：失败也必须留确定结果，否则前端 result.ok=false
+        # 分支是死代码、用户全程静默。对标 Memoh installing→error 一等状态。
+        pending4 = root4 / ".update" / "pending.json"
+        data4 = {}
+        if pending4.exists():
+            try:
+                data4 = json.loads(pending4.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data4 = {}
+        res4 = data4.get("result") if isinstance(data4, dict) else None
+        check("U4f 校验失败(exit=3)写 result.ok=false 到权威文件",
+              isinstance(res4, dict) and res4.get("ok") is False and bool(res4.get("error")),
+              str(res4))
+
+        # ---- U4g 失败写 result 不破坏权威文件既有字段（U-MERGE review focus）----
+        # 预置 phase/version/saved_at 的 pending，失败后这些字段必须原样保留，
+        # 否则壳的 phase 判据与单飞字段被冲掉。
+        root4g = make_root(sandbox / "rb_merge")
+        (root4g / "engine" / "daemon.py").unlink()
+        pending4g = root4g / ".update" / "pending.json"
+        pending4g.parent.mkdir(parents=True, exist_ok=True)
+        seed = {"phase": "applying", "version": "3.2.1", "saved_at": "seed",
+                "install_started_ts": 123.0}
+        pending4g.write_text(json.dumps(seed), encoding="utf-8")
+        bad_pkg2 = sandbox / "bad_pkg2.zip"
+        with zipfile.ZipFile(pkg) as zin, zipfile.ZipFile(bad_pkg2, "w", zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                if item.filename.endswith("engine/daemon.py"):
+                    continue
+                zout.writestr(item, zin.read(item.filename))
+        p4g = wait_pid_forever(2)
+        run_updater("--pid", str(p4g.pid), "--root", str(root4g),
+                    "--pkg", str(bad_pkg2), "--norestart")
+        p4g.wait()
+        data4g = json.loads(pending4g.read_text(encoding="utf-8"))
+        check("U4g 失败写 result 保留 phase/version/saved_at/单飞字段（U-MERGE）",
+              data4g.get("phase") == "applying" and data4g.get("version") == "3.2.1"
+              and data4g.get("saved_at") == "seed" and data4g.get("install_started_ts") == 123.0
+              and isinstance(data4g.get("result"), dict),
+              str(data4g))
+
+        # ---- U4h ExitGeneric 解压失败也写 result，且不残留旧成功 result（review I1）----
+        # 损坏的 zip 触发 :376 解压失败（ExitGeneric）；预置上次未消费的 ok:true
+        # result，断言失败后 result.ok=false 而不是残留误报「已成功更新」。
+        root4h = make_root(sandbox / "badzip")
+        pending4h = root4h / ".update" / "pending.json"
+        pending4h.parent.mkdir(parents=True, exist_ok=True)
+        stale = {"phase": "applying", "version": "3.2.1",
+                 "result": {"ok": True, "version": "3.2.1", "ts": "stale"}}
+        pending4h.write_text(json.dumps(stale), encoding="utf-8")
+        corrupt_zip = sandbox / "corrupt.zip"
+        corrupt_zip.write_bytes(b"NOT A ZIP FILE" * 20)
+        p4h = wait_pid_forever(2)
+        rc4h, _ = run_updater("--pid", str(p4h.pid), "--root", str(root4h),
+                              "--pkg", str(corrupt_zip), "--norestart")
+        p4h.wait()
+        data4h = json.loads(pending4h.read_text(encoding="utf-8"))
+        res4h = data4h.get("result")
+        check("U4h ExitGeneric(解压失败) 退出码 2", rc4h == 2, rc4h)
+        check("U4h 失败 result.ok=false 覆盖旧 ok=true（不残留误报成功）",
+              isinstance(res4h, dict) and res4h.get("ok") is False and bool(res4h.get("error")),
+              str(res4h))
 
         # ---- U5 PID 等待 ----
         root5 = make_root(sandbox / "pw")
@@ -210,6 +314,12 @@ def main() -> int:
         rc6b, _ = run_updater("--pid", str(os.getpid()), "--root", str(desktop),
                               "--pkg", str(pkg), "--norestart", "--dry-run")
         check("U6b 桌面目录被拒绝（退出码 6）", rc6b == 6, rc6b)
+        # Updater 在安全闸拒绝前仍会写 root/.update/updater.log —— 测试不能污染真桌面，
+        # 断言后立刻清掉这个自带副作用（用户桌面不该因为跑 qa 就冒出 .update）。
+        desktop_update = desktop / ".update"
+        if desktop_update.exists():
+            shutil.rmtree(desktop_update, ignore_errors=True)
+        check("U6c 测试未污染桌面（.update 已清理）", not desktop_update.exists(), str(desktop_update))
 
         # ---- U7 参数校验 ----
         rc7, _ = run_updater("--root", str(root5), "--pkg", str(pkg))

@@ -107,10 +107,12 @@ def main() -> int:
 
     print("== R6/R7/R8 live_status 集成 ==")
     import main as M
+    from core import query_cooldown as _qc
     real_collect = M.collect_statuses
     L._LIVE_CACHE["at"] = 0
     L._LIVE_CACHE["payload"] = None
-    L._LIVE_LAST_QUERY.clear()   # 2026-11-16 90 秒间隔护栏：每轮世界重置，防跨轮渗漏
+    L._LIVE_LAST_QUERY.clear()   # 2026-11-16 间隔护栏：每轮世界重置，防跨轮渗漏
+    _qc.reset()                 # 2026-11-28 统一冷却账本同样要重置
     # 重置账本：只有 genshin 在冷却（清掉 R1-R3 的遗留，保证场景自洽）
     L._live_risk_write({"genshin": {"until": time.time() + 3600, "retcode": 1034}})
 
@@ -128,6 +130,7 @@ def main() -> int:
 
     def fake_collect(config):
         calls.append([a.game for a in config.enabled_accounts])
+        _qc.mark([a.game for a in config.enabled_accounts])  # 忠实于真实契约
         return [SimpleNamespace(
             game_id="starrail", game_name="崩坏：星穹铁道", nickname="x", ok=True,
             finished=False, error="", stale="", no_account="",
@@ -154,6 +157,7 @@ def main() -> int:
         # R8：本轮 starrail 若命中 1034 → 入账（下轮退避）
         def fake_collect_fail(config):
             calls.append([a.game for a in config.enabled_accounts])
+            _qc.mark([a.game for a in config.enabled_accounts])  # 忠实于真实契约
             return [SimpleNamespace(
                 game_id="starrail", game_name="崩坏：星穹铁道", nickname="x", ok=False,
                 finished=False, error="查询异常：接口 retcode=1034：触发风控", stale="",
@@ -165,7 +169,8 @@ def main() -> int:
         # 让 R8 真正走到查询路径，否则命中的 1034 永远记不了账
         L._LIVE_CACHE["at"] = 0
         L._LIVE_CACHE["payload"] = None
-        L._LIVE_LAST_QUERY.clear()   # R6 的真查会记账，不重置会让 90s 护栏拦住本轮
+        L._LIVE_LAST_QUERY.clear()   # R6 的真查会记账，不重置会让间隔护栏拦住本轮
+        _qc.reset()
         L.live_status(force=True)
         book = L._live_risk_read()
         check("R8 新命中入账", "starrail" in book and int(book["starrail"]["retcode"]) == 1034)
@@ -179,6 +184,7 @@ def main() -> int:
         L._LIVE_CACHE["at"] = 0
         L._LIVE_CACHE["payload"] = None
         L._LIVE_LAST_QUERY.clear()   # 同 R8：间隔护栏的记账不得跨轮渗漏
+        _qc.reset()
         out = L.live_status(force=True)
         check("R7 全冷却时账号表为空", calls and calls[-1] == [],
               f"calls={calls}")

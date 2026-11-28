@@ -56,15 +56,19 @@ def main() -> int:
     timeout_zone = body[tries_pos:fetch_pos] if tries_pos >= 0 else ""
     check("updDlReset" in timeout_zone,
           "F2c 超时分支带 updDlReset（按钮复位可重试）")
-    check("rl-updating" in timeout_zone,
-          "F2d 超时分支卸 rl-updating 标记（黑幕不悬挂）")
+    # 2026-11-23 逐行审：原断言要求超时分支卸 rl-updating——但那是错的
+    # （安装多半正在进行，清标记会让重启后的成功确认永久丢失 = BUG D）。
+    # 改为：超时分支必须撤销黑幕（mask hidden），标记保留。
+    check("installing-mask" in timeout_zone,
+          "F2d 超时分支撤黑幕（标记保留，交启动确认逻辑判定——BUG D 修正）")
 
-    # ---- F3 toastConn 静默闸 ----
+    # ---- F3 toastConn 静默闸（2026-11-23 单源重做：闸源从 localStorage
+    #     改为 _updInFlight() 读后端 stage 驱动的模块变量）----
     m2 = re.search(r"function toastConn\(text\)\{.*?\n\}", app, re.S)
-    check(m2 is not None and "rl-updating" in (m2.group(0) if m2 else ""),
-          "F3a toastConn 读 rl-updating 标记")
-    check(len(re.findall(r"toastConn\('无法连接本地服务'\)", app)) >= 4,
-          "F3b 后台轮询失联站点已换 toastConn（≥4）")
+    check(m2 is not None and "_updInFlight()" in (m2.group(0) if m2 else ""),
+          "F3a toastConn 用 _updInFlight() 静默闸（后端 stage 单源，无前端标记）")
+    check(len(re.findall(r"toastConn\('无法连接本地服务'\)", app)) >= 3,
+          "F3b 后台轮询失联站点已换 toastConn（≥3，删死 open 绑定后少一处）")
     check(len(re.findall(r"toastConn\('当场验货无法连接本地服务'\)", app)) == 1,
           "F3c 当场验货失联站点已换 toastConn")
     check(len(re.findall(r"updDlReset\(\);\s*\n\s*toast\('无法连接本地服务'", app)) == 1,
@@ -77,10 +81,10 @@ def main() -> int:
           "F4a 启动宽限窗常量在位（页面加载起 15 秒）")
     tc = re.search(r"function toastConn\(text\)\{.*?\n\}", app, re.S)
     tc_body = tc.group(0) if tc else ""
-    rl_pos = tc_body.find("rl-updating")
-    grace_pos = tc_body.find("_BOOT_GRACE_MS")
-    check(0 <= rl_pos < grace_pos,
-          "F4b 黑屏期判定先于宽限窗判定（两层静默有序）")
+    gate_pos = tc_body.find("_updInFlight()")
+    grace_pos = tc_body.find("_BOOT_AT >= _BOOT_GRACE_MS")
+    check(0 <= gate_pos < grace_pos,
+          "F4b 更新期静默闸先于宽限窗判定（两层静默有序，单源版）")
     check("Date.now() - _BOOT_AT" in tc_body or "_BOOT_GRACE_MS" in app,
           "F4c 启动宽限窗保留（2026-11-22 职责移交探活横幅，判定仍在）")
 
@@ -108,10 +112,41 @@ def main() -> int:
     lu = (ROOT / "login_ui.py").read_text(encoding="utf-8")
     check("Velopack" in lu and "CurrentBinaryDir" in lu,
           "F6c 安装目录语义注释在位（Velopack CurrentBinaryDir 模式，login_ui.py）")
-    check('os.environ.get("HOPON_INSTALL_DIR") or str(_app_root())' in lu,
-          "F6d 安装目标=当前安装根（app_root 运行时解析，自定义目录原地更新）")
+    check("from core.paths import install_root as _app_root" in lu,
+          "F6d 安装目标=当前安装根（install_root 运行时解析，自定义目录原地更新；"
+          "2026-11-22 staged 改造收敛到 core.paths.install_root 单源）")
     check('"/Programs" / "HopOn"' not in lu,
           "F6e 硬算标准目录已清除（自定义目录用户不再装出双份）")
+
+    # ---- F7 悬停提示（2026-11-27 用户裁决：概览所有卡悬停弹窗全删；
+    #      原 F7b/F7c 守护的 tipParts 组装已不存在，改为守护「确实移除」）----
+    check("live.tasks.map" not in app,
+          "F7a 悬停 tooltip 的任务明细分支已删除（进度重复不再出现）")
+    check("tipParts" not in app,
+          "F7b 概览卡 tipParts 组装已移除（悬停弹窗全删，2026-11-27）")
+    _gc = app[app.find("function gameCardHtml"):app.find("function ", app.find("function gameCardHtml") + 10)]
+    check("data-tip" not in _gc,
+          "F7c 游戏卡 data-tip 渲染已移除（说明收进概览标题问号提示）")
+
+    # ---- F8 状态单源重做（2026-11-23）：前端零标记，结果由后端
+    #     /api/update/result 消费。替换旧 F8a-f 的「标记读写」断言 ----
+    check("localStorage.getItem('rl-updating')" not in app
+          and "localStorage.setItem('rl-updating'" not in app,
+          "F8a 前端零 rl-updating 标记读写（状态单源在后端，业界三项目共识）")
+    check("fetch('/api/update/result')" in app and "d.present" in app,
+          "F8b 启动确认消费后端 /api/update/result（一次性结果，非前端标记）")
+    check("if (!d || !d.ok || !d.present || !d.result) return;" in app,
+          "F8c 无结果静默返回 + fetch 失败 catch 保留后端结果（幂等，BUG A 教训）")
+    check("result.ok" in app and "✓ 已成功更新到 v" in app,
+          "F8d 按后端 result.ok 显示成功提示（版本来自后端，非前端比对）")
+    check("_updInFlight()" in app and "let _updStage = 'idle'" in app,
+          "F8e 静默闸读 _updStage（后端 stage 驱动），非 localStorage")
+    check("localStorage.removeItem" not in app.split("function toastConn")[1].split("function _connFailMark")[0],
+          "F8f 连接健康链无标记清除（删掉 8 处散装清标记）")
+
+    # G: 进度阶段覆盖到 90 秒（Updater 5 轮重试最坏 ~50s）
+    check("if (el < 90) setTimeout(tick, 300);" in app,
+          "F8g 安装进度覆盖 90 秒（原 20 秒就暗示失败=误导 BUG G）")
 
     print(f"PASS {PASS} / FAIL {FAIL}")
     return 0 if FAIL == 0 else 1

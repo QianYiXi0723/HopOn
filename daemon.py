@@ -92,6 +92,8 @@ RUN_NOW_FLAG = LOGS_DIR / ".run_now"
 #: 一轮 quiet_push 检查后自行删除——控制台端点靠「旗标消失」判断落盘完成
 QUIET_RUN_FLAG = LOGS_DIR / ".quiet_run"
 LAST_RUN_FILE = LOGS_DIR / ".last_run"
+#: 周常统一提醒独立 state 键（#2 2026-11-27）——不复用 .last_weekly（那是周报）
+WEEKLY_REMINDER_STATE_FILE = LOGS_DIR / ".last_weekly_reminder"
 STOP_FLAG = LOGS_DIR / ".stop"
 CONSOLE_PORT = 8765
 CONSOLE_URL = f"http://127.0.0.1:{CONSOLE_PORT}/"
@@ -369,6 +371,78 @@ def save_last_run(state: Dict[str, Any]) -> None:
         logger.warning("写 %s 失败，本轮防重复记录可能丢失", LAST_RUN_FILE.name)
 
 
+def load_weekly_reminder_state() -> Dict[str, Any]:
+    """周常统一提醒去重账本（#2 2026-11-27），独立于 .last_run / .last_weekly。"""
+    try:
+        data = json.loads(WEEKLY_REMINDER_STATE_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("fired"), dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"fired": {}}
+
+
+def save_weekly_reminder_state(state: Dict[str, Any]) -> None:
+    ensure_dirs()
+    fired = state.setdefault("fired", {})
+    if len(fired) > LAST_RUN_KEEP:
+        keep = sorted(fired.items(), key=lambda kv: str(kv[1]))[-LAST_RUN_KEEP:]
+        state["fired"] = dict(keep)
+    tmp = WEEKLY_REMINDER_STATE_FILE.with_name(WEEKLY_REMINDER_STATE_FILE.name + ".tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(state, ensure_ascii=False, indent=2) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, WEEKLY_REMINDER_STATE_FILE)
+    except OSError:
+        logger.warning("写 %s 失败，周常提醒去重记录可能丢失", WEEKLY_REMINDER_STATE_FILE.name)
+
+
+def weekly_slot_due(
+    now: datetime,
+    times: Optional[List[str]],
+    state: Optional[Dict[str, Any]],
+    tolerance: int,
+    catch_up_minutes: int,
+) -> List[Tuple[str, int]]:
+    """按星期几定时判定（2026-11-27）：元素 "wd|HH:MM"（wd 0=周一..6=周日），
+    仅 now.weekday()==wd 才到点/补发；补发不跨周（非指定日一律不触发）。
+    去重键 "YYYY-MM-DD HH:MM|weekly"，带日期、与巡检/周报账本隔离。纯函数。"""
+    fired = (state or {}).get("fired") or {}
+    today = now.strftime("%Y-%m-%d")
+    pending: List[Tuple[str, int]] = []
+    for text in list(times or []):
+        try:
+            wd_s, hm = str(text).strip().split("|")
+            wd = int(wd_s)
+            hour, minute = (int(p) for p in hm.split(":"))
+        except (ValueError, AttributeError):
+            continue
+        if now.weekday() != wd:
+            continue     # 非指定周几：不触发、不补发（不跨周）
+        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        delta = int((now - target).total_seconds())
+        if not (-tolerance <= delta <= max(int(catch_up_minutes), 0) * 60):
+            continue
+        key = f"{today} {hm}|weekly"
+        if key not in fired:
+            pending.append((key, delta))
+    return pending
+
+
+def weekly_reminder_due(
+    now: datetime,
+    times: Optional[List[str]],
+    state: Optional[Dict[str, Any]],
+    tolerance: int,
+    catch_up_minutes: int,
+) -> List[Tuple[str, int]]:
+    """周常统一提醒槽位判定：委托 weekly_slot_due（按星期几定时，2026-11-27）。
+    保留函数签名兼容既有调用。纯函数，测试注入 now+state。"""
+    return weekly_slot_due(now, times, state, tolerance, catch_up_minutes)
+
+
 def _coerce_bool(raw: Any, fallback: bool) -> bool:
     """把配置里的「像布尔」的值收敛成真布尔；拿不准就用 fallback。
 
@@ -600,6 +674,11 @@ def weekly_slot_week(now: datetime) -> str:
     return f"{iso.year}-W{iso.week:02d}"
 
 
+def weekly_body() -> str:
+    """周常统一提醒正文（#2 2026-11-27）：固定一句、无游戏数据依赖。"""
+    return "该清周常了。"
+
+
 def weekly_due(now: datetime, state: Optional[Dict[str, Any]] = None) -> bool:
     """本周槽位还没发过周报 → True。
 
@@ -824,11 +903,14 @@ def setup_logging(console: bool = False) -> None:
 _CHECK_GATE = threading.Lock()
 
 
-def run_check(reason: str, dry_run: bool = False, quiet_push: bool = False) -> int:
+def run_check(reason: str, dry_run: bool = False, quiet_push: bool = False,
+              respect_cooldown: bool = False) -> int:
     """跑一轮检查，任何异常都不许冒出去。返回退出码（失败也返回非 0）。
 
     ``quiet_push=True``：照常查询并写历史，但抑制推送——供「日界前落盘」
     这类只为取数、不该打扰用户的班次使用。
+    ``respect_cooldown``：是否吃统一冷却（2026-11-28）。定时巡查 False 豁免，
+    手动/托盘/日界落盘 True。
 
     进程内重入保护见 _CHECK_GATE；CLI --once 是独立进程，不在此闸内。
     """
@@ -836,13 +918,15 @@ def run_check(reason: str, dry_run: bool = False, quiet_push: bool = False) -> i
         logger.warning("上一轮检查尚未结束，本次触发跳过：%s", reason)
         return 0
     try:
-        return _run_check_locked(reason, dry_run=dry_run, quiet_push=quiet_push)
+        return _run_check_locked(reason, dry_run=dry_run, quiet_push=quiet_push,
+                                 respect_cooldown=respect_cooldown)
     finally:
         _CHECK_GATE.release()
 
 
 def _run_check_locked(
-    reason: str, dry_run: bool = False, quiet_push: bool = False
+    reason: str, dry_run: bool = False, quiet_push: bool = False,
+    respect_cooldown: bool = False
 ) -> int:
     """run_check 的实体（调用方必须已持 _CHECK_GATE）。"""
     try:
@@ -887,7 +971,8 @@ def _run_check_locked(
     )
     try:
         _apply_mihoyo_query_config(config)
-        code = run_once(config, dry_run=dry_run, quiet_push=quiet_push)
+        code = run_once(config, dry_run=dry_run, quiet_push=quiet_push,
+                        respect_cooldown=respect_cooldown)
         logger.info("本轮结束，退出码=%d", code)
         return code
     except Exception:  # noqa: BLE001 - 断网 / 接口改版都不许弄死守护进程
@@ -1200,6 +1285,7 @@ def _check_manual_dailies() -> None:
     if _quiet_now(config.push):
         return
     items = [dict(id=d.id, name=d.name, mode=d.mode, time=d.time,
+                  times=list(getattr(d, "times", [])),   # 多时刻（2026-11-25）：standalone 一天多次提醒
                   reset=d.reset, template=d.template, enabled=d.enabled,
                   days=list(d.days))
              for d in config.custom_dailies
@@ -1231,6 +1317,46 @@ def _check_manual_dailies() -> None:
             logger.warning("手动打卡推送异常（下个 tick 重试）：%s", exc)
 
 
+def _check_weekly_reminder() -> None:
+    """周常统一提醒（#2 2026-11-27）：到点推一句「该清周常了」，无游戏数据依赖。
+    默认关闭；独立多时间点、独立 state 键；免打扰窗内跳过不落 state（窗后补发）。
+    """
+    from core.config import load_config
+
+    config = load_config(CONFIG_PATH)
+    if not getattr(config, "weekly_reminder_enabled", False):
+        return
+    times = list(getattr(config, "weekly_reminder_times", []) or [])
+    if not times:
+        return
+    if _quiet_now(config.push):
+        return
+    state = load_weekly_reminder_state()
+    due = weekly_reminder_due(
+        datetime.now(), times, state, SLOT_TOLERANCE,
+        read_catch_up_minutes() if config.catch_up_enabled else 0)
+    if not due:
+        return
+    try:
+        from core.notifier import build_notifiers, push_all
+
+        notifiers = build_notifiers(config.push)
+        results = push_all(notifiers, "周常提醒", weekly_body(), dry_run=False) if notifiers else []
+        attempts = [r for r in results
+                    if r.channel != "toast" and not getattr(r, "skipped", False)]
+        pushed = (any(r.ok for r in attempts) if attempts
+                  else any(r.ok for r in results))
+        if pushed:
+            for slot, _ in due:
+                state.setdefault("fired", {})[slot] = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+            save_weekly_reminder_state(state)
+            logger.info("周常统一提醒已推（%d 个时间点）", len(due))
+        else:
+            logger.warning("周常提醒推送未成功（下个 tick 重试）")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("周常提醒推送异常（下个 tick 重试）：%s", exc)
+
+
 def _loop(stop_event: threading.Event) -> None:
     logger.info("轮询线程已启动，间隔 %d 秒", TICK_SECONDS)
     while not stop_event.is_set():
@@ -1251,11 +1377,14 @@ def _loop(stop_event: threading.Event) -> None:
         except Exception:  # noqa: BLE001 - 打卡炸了不许弄死轮询线程
             logger.exception("手动打卡独立提醒异常（已忽略，继续运行）")
         try:
-            _check_resin_watch()  # ⭐ 回满即推：预测到点触发复核巡检
-        except Exception:  # noqa: BLE001 - watcher 炸了不许弄死轮询线程
-            # 2026-11-05 实证：watcher 一抛 NameError 整个 check-loop 线程无声
-            # 死掉（pythonw 无 stderr），心跳停在启动那一笔、巡检永远停摆。
-            logger.exception("体力回满 watcher 异常（已忽略，继续运行）")
+            _check_weekly_reminder()   # 周常统一提醒（#2，默认关闭、独立时间点）
+        except Exception:  # noqa: BLE001 - 周常提醒炸了不许弄死轮询线程
+            logger.exception("周常统一提醒异常（已忽略，继续运行）")
+        # ponytail: 2026-11-28 移除「体力回满复核」——它在预测到点时绕过
+        #   /api/live 的 90s 护栏全量重查，与巡查撞车形成高频查询，有风控隐患。
+        #   溢出提醒退化为「巡查/实时查询顺带看到 ≥ 阈值就推」（方向1，用户拍板）。
+        #   _check_resin_watch 函数体保留但不再被调用（上限：确认无旧测试依赖后
+        #   可连同 main 的 _record_resin_watch / .resin_watch.json 一起删除）。
         try:
             _bg_refresh_tick()   # 后台静默刷新（按游戏族间隔，总开关在定时页）
         except Exception:  # noqa: BLE001 - 刷新炸了不许弄死轮询线程
@@ -1265,14 +1394,14 @@ def _loop(stop_event: threading.Event) -> None:
             # 关机前落盘：照常查询并写历史、不推送；旗标在检查完成后删除，
             # 控制台的 /api/daemon/quiet-run 靠旗标消失判断落盘完成
             try:
-                run_check("关机前落盘", quiet_push=True)
+                run_check("关机前落盘", quiet_push=True, respect_cooldown=True)
             finally:
                 try:
                     QUIET_RUN_FLAG.unlink(missing_ok=True)
                 except OSError:
                     pass   # 删不掉顶多让下次启动多发一轮静默检查，无实害
         elif signal:
-            run_check("手动")
+            run_check("手动", respect_cooldown=True)
     logger.info("轮询线程已退出")
 
 
@@ -1337,7 +1466,7 @@ def _run_tray(stop_event: threading.Event, on_ready: Any = None) -> None:
 
     def on_run(icon: Any, item: Any) -> None:  # noqa: ARG001
         threading.Thread(
-            target=lambda: run_check("托盘手动触发"), name="manual-run", daemon=True
+            target=lambda: run_check("托盘手动触发", respect_cooldown=True), name="manual-run", daemon=True
         ).start()
 
     def on_quit(icon: Any, item: Any) -> None:  # noqa: ARG001

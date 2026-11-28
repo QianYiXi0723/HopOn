@@ -117,10 +117,16 @@ class ConfigError(Exception):
 # 默认配置（首次运行据此生成 config.json，也是配置示例的单一来源）
 # --------------------------------------------------------------------------- #
 
+#: 周常提醒默认时间点：周日 18:00（wd 0=周一..6=周日，对齐 datetime.weekday()）
+DEFAULT_WEEKLY_REMINDER_TIMES = ["6|18:00"]
+
 DEFAULT_CONFIG: Dict[str, Any] = {
     "app": {
         "test_mode": TEST_MODE_AUTO,
         "check_times": ["08:30", "20:30"],
+        # 周常统一提醒（#2，2026-11-27）：默认关闭，不按游戏周常进度、只到点推一句
+        "weekly_reminder_enabled": False,
+        "weekly_reminder_times": [],
         # 日界前落盘（2026-11-05）：04:00 是游戏日界，跨过去当天进度就被游戏
         # 清零、再也取不回来。所以日界前补一次「只落盘、不推送」的巡检，
         # 把当天最终状态冻进历史。默认开启——这是修 bug，不是可选项。
@@ -702,6 +708,8 @@ class CustomDaily:
     name: str
     mode: str = "merged"
     time: str = ""
+    #: 多提醒时刻（2026-11-25）：standalone 项可一天多次提醒；空=用 time 单时刻
+    times: List[str] = field(default_factory=list)
     reset: str = "04:00"
     template: str = ""
     enabled: bool = True
@@ -715,6 +723,9 @@ class AppConfig:
 
     test_mode: str = TEST_MODE_AUTO
     check_times: List[str] = field(default_factory=lambda: ["08:30", "20:30"])
+    # 周常统一提醒（#2，2026-11-27）：默认关闭；多时间点独立于 check_times
+    weekly_reminder_enabled: bool = False
+    weekly_reminder_times: List[str] = field(default_factory=list)
     # 睡过头 / 关机错过时间点后，醒来立刻补跑一次；0 = 关闭补发
     catch_up_minutes: int = CATCH_UP_MINUTES_DEFAULT
     # 补发总开关：false 时补发窗口整体失效（catch_up_minutes 原样保留）
@@ -800,6 +811,8 @@ class AppConfig:
             "app": {
                 "test_mode": self.test_mode,
                 "check_times": list(self.check_times),
+                "weekly_reminder_enabled": bool(self.weekly_reminder_enabled),
+                "weekly_reminder_times": [str(t) for t in self.weekly_reminder_times],
                 "catch_up_minutes": int(self.catch_up_minutes),
                 "catch_up_enabled": bool(self.catch_up_enabled),
                 "autostart_desired": bool(self.autostart_desired),
@@ -812,6 +825,7 @@ class AppConfig:
                 "activity_deadline_tiers": list(self.activity_deadline_tiers),
                 "custom_dailies": [
                     dict(id=d.id, name=d.name, mode=d.mode, time=d.time,
+                         times=[str(t) for t in d.times],
                          reset=d.reset, template=d.template, enabled=bool(d.enabled),
                          days=[bool(x) for x in d.days])
                     for d in self.custom_dailies
@@ -848,6 +862,33 @@ def _parse_check_times(raw: Any) -> List[str]:
         if text not in result:
             result.append(text)
     return sorted(result)
+
+
+_WEEKLY_SLOT_PATTERN = __import__('re').compile(r'^([0-6])\|([01]\d|2[0-3]):[0-5]\d$')
+
+
+def _parse_weekly_reminder_times(raw: Any) -> List[str]:
+    """周常提醒（按星期几，2026-11-27）：元素 "<wd>|<HH:MM>"，wd 0=周一..6=周日；
+    ≤5、去重、按(wd,hm)排序。老格式裸 HH:MM 直接重置为默认周日18点（用户拍板）。"""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ConfigError("app.weekly_reminder_times 必须是数组")
+    result: List[str] = []
+    for item in raw:
+        text = str(item).strip()
+        if _WEEKLY_SLOT_PATTERN.match(text):
+            if text not in result:
+                result.append(text)
+            continue
+        # 老格式裸 HH:MM → 整体重置为默认（不保留老值，用户拍板）
+        if TIME_PATTERN.match(text):
+            return list(DEFAULT_WEEKLY_REMINDER_TIMES)
+        raise ConfigError(f'app.weekly_reminder_times 中的 "{text}" 不是合法的 "周几|HH:MM"')
+    if len(result) > 5:
+        raise ConfigError("app.weekly_reminder_times 最多 5 个时间点")
+    result.sort(key=lambda s: (int(s.split('|')[0]), s.split('|')[1]))
+    return result
 
 
 def _parse_bool(raw: Any, label: str, default: bool = True) -> bool:
@@ -945,6 +986,17 @@ def _parse_custom_dailies(raw: Any) -> List["CustomDaily"]:
             time_s = "20:00"
         if mode == "merged":
             time_s = ""
+        # 多提醒时刻（2026-11-25）：只接受合法 HH:MM、最多 5 个、去重保序；
+        # merged 模式清空；空列表=走 time 单时刻（向后兼容旧数据）。
+        times_raw = node.get("times")
+        times_list: List[str] = []
+        if mode == "standalone" and isinstance(times_raw, list):
+            for t in times_raw:
+                ts = str(t).strip()
+                if re.match(r"^\d{1,2}:\d{2}$", ts) and ts not in times_list:
+                    times_list.append(ts)
+                if len(times_list) >= 5:
+                    break
         reset = str(node.get("reset") or "04:00").strip()
         if not re.match(r"^\d{1,2}:\d{2}$", reset):
             reset = "04:00"
@@ -955,7 +1007,8 @@ def _parse_custom_dailies(raw: Any) -> List["CustomDaily"]:
             days_raw = [True] * 7   # 缺失/坏格式 = 每天（向后兼容旧数据）
         out.append(CustomDaily(
             id=str(node.get("id") or f"cd-{_uuid.uuid4().hex[:8]}"),
-            name=name, mode=mode, time=time_s, reset=reset, template=template,
+            name=name, mode=mode, time=time_s, times=times_list,
+            reset=reset, template=template,
             enabled=bool(node.get("enabled", True)), days=list(days_raw),
         ))
     return out
@@ -1062,6 +1115,10 @@ def parse_config(data: Dict[str, Any], source: Optional[Path] = None) -> AppConf
     return AppConfig(
         test_mode=test_mode,
         check_times=_parse_check_times(app_section.get("check_times")),
+        weekly_reminder_enabled=_parse_bool(
+            app_section.get("weekly_reminder_enabled"), "weekly_reminder_enabled", False),
+        weekly_reminder_times=_parse_weekly_reminder_times(
+            app_section.get("weekly_reminder_times")),
         catch_up_minutes=_parse_catch_up_minutes(app_section.get("catch_up_minutes")),
         catch_up_enabled=_parse_bool(
             app_section.get("catch_up_enabled"), "catch_up_enabled", CATCH_UP_ENABLED_DEFAULT),

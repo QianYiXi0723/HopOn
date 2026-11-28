@@ -233,6 +233,14 @@
   #h-stats{flex:0 0 auto;overflow-y:visible;padding-bottom:0;scrollbar-gutter:auto}
   #tab-history > .card:last-child > div:not(.card-head){
     flex:0 0 auto;overflow-y:visible;padding-bottom:0}
+
+  /* 2026-11-25：最大化窗口下每日报表/信息查询与左右边缘间隔加倍（32→64px），
+     小窗口保持原样。只作用于这两个 tabpanel 自身，不动 .main 全局 padding。 */
+  @media (min-width:1100px){
+    #tab-history.on,#tab-query.on{padding-left:32px;padding-right:32px}
+    /* KPI 摘要条同步加倍左右间隔（32→64px），与下方两 tab 对齐 */
+    .kpi-bar{margin-left:32px;margin-right:32px}
+  }
   .gdot{display:inline-block;width:8px;height:8px;border-radius:50%;
         margin-right:8px;vertical-align:1px}
   .pill{display:inline-block;padding:2px 12px;border-radius:999px;
@@ -286,18 +294,13 @@
   .badge.ok{color:var(--ok);background:var(--ok-bg)}
   .badge.warn{color:var(--warn);background:rgba(224,160,64,.15)}
   .badge.err{color:var(--err);background:var(--err-bg)}
-  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
-  /* 守护进程心跳点：绿点呼吸（运行）/ 灰点静止（停止）两态；异常检测机制落地前不加第三态 */
-  .dot.on{background:#4ade80;animation:dot-pulse 2s ease-in-out infinite}
-  @keyframes dot-pulse{0%,100%{box-shadow:0 0 0 0 rgba(74,222,128,.4)}50%{box-shadow:0 0 0 5px rgba(74,222,128,0)}}
-  @media (prefers-reduced-motion: reduce){.dot.on{animation:none}}
-  /* 心跳数据等宽字体，数字宽度稳定不跳 */
-  #d-since,#d-heart{font-family:ui-monospace,Consolas,"Courier New",monospace;
-    font-variant-numeric:tabular-nums}
   /* 问号气泡随标题文字垂直居中（2026-11-13 用户裁决：vertical-align:-3px
      的静态补偿在小窗/字体场景下漂移，改 flex 居中一劳永逸） */
-  .set-txt b{display:inline-flex;align-items:center;gap:4px}
+  .set-txt b{display:inline-flex;align-items:center;gap:6px}
   .set-txt b .q{transform:translateY(-2px)}   /* 实测校正：基线对齐压低 2.2px */
+  /* 账号绑定卡三行（游戏监控/凭证健康/设备伪装）问号离标题太近：
+     与账号绑定卡头一样留 8px（实测原本 0px）。只作用于本卡，不动设置页问号。 */
+  #tab-account .acct-col .set-txt b .q{margin-left:8px}
   .q{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;
      background:var(--muted);color:#fff;font-size:12px;font-weight:700;line-height:1;
      cursor:help;flex:none;user-select:none;font-family:Consolas,monospace;
@@ -310,7 +313,7 @@
        font-size:12px;line-height:1.6;font-weight:400;text-align:left;
        white-space:pre-line;   /* data-tip 里的 \n 渲染成真换行（多行提示） */
        max-width:300px;width:max-content;box-shadow:0 4px 14px rgba(0,0,0,.28);
-       opacity:0;visibility:hidden;pointer-events:none;z-index:999;
+       opacity:0;visibility:hidden;pointer-events:none;z-index:1001;
        transition:opacity .2s ease,visibility .2s ease}
   #tip.on{opacity:1;visibility:visible}
   .opt{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);
@@ -411,12 +414,18 @@
   .card-body .hint,.card__body .hint{padding:6px 0 0}
   .hint:empty{display:none}
   .hint b{color:var(--fg)}
+  .hint a{color:var(--accent-blue)}
   .hint code{background:var(--subtle);padding:0 4px;border-radius:4px;font-size:12px}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
   @media (max-width:520px){ .row{grid-template-columns:1fr} }
   .row3{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:10px;
         align-items:stretch}
   .row3.has-spin{grid-template-columns:1fr auto auto}
+  /* 周常添加行：星期与时间等宽、按钮贴内容，避免小窗口下 select 撑满、时间框塌缩 */
+  .row3.weekly-add{grid-template-columns:1fr 1fr auto}
+  .row3.weekly-add select{width:100%;height:42px;padding:0 16px;
+        background:var(--bg-input);color:var(--fg);border:none;border-radius:8px;font-size:14px}
+  .row3.weekly-add select:focus{outline:none;box-shadow:0 0 0 2px var(--focus-ring)}
   /* 自定义提醒弹窗的取消/保存等分（2026-11-13 用户裁决：俩钮平分；
      全局 row3 的 1fr auto 是「主控件吃满+辅钮贴内容」语义，别动） */
   .modal--dailies .row3{grid-template-columns:1fr 1fr}
@@ -482,8 +491,12 @@
   .set-lead{flex:1 1 auto;display:flex;gap:8px;align-items:center;min-width:0}
   .set-ico{font-size:17px;width:22px;text-align:center;flex:0 0 auto;font-style:normal}
   .set-txt{flex:1 1 auto;min-width:0}
-  .set-txt b{display:block;font-size:15px;font-weight:600;line-height:1.35;
-             white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .set-txt b{display:inline-flex;align-items:center;gap:6px;
+             font-size:15px;font-weight:600;line-height:1.35;
+             max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* display 必须是 inline-flex：曾被这里写成 block，导致上方 gap 失效、
+     问号紧贴标题（2026-11-26 用户「四个一个都没改」即此因）。 */
+  .set-txt b > .q{flex:0 0 auto}
   /* 2026-11-01：折叠态只留标题，详细说明一律收进抽屉（.set-body .hint）；
      曾被并行写入复活过一次，恢复时再删——若再见此规则说明又发生回退 */
   /* 参数摘要：标题右侧动态值——2026-10-31 提级（11px 三级灰 → 12px 二级色，
@@ -604,43 +617,32 @@
                font-size:12px;color:var(--muted)}
 
   /* =====================================================================
-     定时与状态页：三卡网格 + 高度传递链
-     左列（1.55fr）上 = 提醒时间点（含守护进程状态条）、下 = 规则列表
+     定时与状态页：三卡网格 + 整页滚动
+     左列（1.55fr）上 = 提醒时间点（含守护进程状态条）、下 = 设置
      右列（1fr）   = 今日巡检动态，跨满两行 → 左右卡片底边天然齐平
-     高度链：.app(100vh) → .app-body → .main → 本网格 → .card → .card__body
-     每层都写 min-height:0，滚动只发生在卡体内部，全页不滚
+     不再锁死高度、卡体不再各自滚：整页由 .main(overflow-y:auto) 统一滚动，
+     避免小窗口下「卡内滚、整页不动」的画中画割裂感。
      ===================================================================== */
+  /* 2026-11-25：巡检动态卡删除后右列空了——两卡改单列、保持约原左列宽、
+     整组居中（不再靠左留大片空白）。宽度 ≈ 原 1.55fr/(1.55+1fr)=60.8%。 */
   #tab-schedule.on{display:grid;
-    grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);
-    grid-template-rows:auto minmax(0,1fr);
-    align-items:stretch;
-    flex:1;min-height:0;height:calc(100% - 16px)}
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:auto auto;
+    align-items:start;justify-items:center;
+    flex:0 0 auto;height:auto;min-height:0}
   #tab-schedule > .card{display:flex;flex-direction:column;min-height:0;
-    margin:0;min-width:0}
+    margin:0;min-width:0;width:60.8%}
   #tab-schedule .card--times{grid-column:1;grid-row:1}
   #tab-schedule .card--rules{grid-column:1;grid-row:2}
-  #tab-schedule .card--timeline{grid-column:2;grid-row:1 / -1}
+  @media (max-width:1099px){
+    #tab-schedule > .card{width:100%}
+  }
   /* 卡体吃满剩余高度；滚动槽稳定占用，滚动时行宽不跳 */
-  #tab-schedule .card__body{flex:1 1 auto;min-height:0;
-    overflow-y:auto;scrollbar-gutter:stable}
+  #tab-schedule .card__body{flex:0 0 auto;min-height:0;overflow-y:visible}
   /* A 卡所在行是 auto（内容多就长高），本身不需要卡内滚动；
      去掉滚动槽，否则标尺/胶囊右侧会永久多出一条 15px 空白、和标题不对齐 */
   #tab-schedule .card--times .card__body{overflow-y:visible}
 
-  /* 守护进程状态条（折进 A 卡底部）：一条紧凑横排，不占独立卡片 */
-  .daemon-bar{flex:none;display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;
-    padding:10px 16px;background:var(--subtle);border-radius:0 0 8px 8px}
-  .daemon-title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;
-    white-space:nowrap}
-  .daemon-kv{display:flex;align-items:center;gap:8px;min-width:0}
-  .daemon-kv > span{font-size:12px;color:var(--muted);white-space:nowrap}
-  .daemon-kv > b{font-weight:500;font-size:12px;font-family:ui-monospace,Consolas,monospace;
-    font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;
-    text-overflow:ellipsis;max-width:170px}
-  .daemon-bar .spacer{flex:1}
-  @media (max-width:760px){
-    .daemon-kv--opt{display:none}
-  }
 
   /* ---------- 今日巡检动态：三列时间轴（时间 / 节点 / 内容） ---------- */
   .tl{display:flex;flex-direction:column;gap:16px;padding:2px 0 4px}
@@ -678,15 +680,6 @@
   .tl-desc{margin-top:4px;font-size:12px;color:var(--muted);line-height:1.65;
     word-break:break-word}
 
-  /* 窄屏（<1100px）：降级单列上下堆叠，高度交还内容，由 .main 整页滚 */
-  @media (max-width:1099px){
-    #tab-schedule.on{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;
-      height:auto;flex:0 0 auto}
-    #tab-schedule .card--times,
-    #tab-schedule .card--rules,
-    #tab-schedule .card--timeline{grid-column:1;grid-row:auto}
-    #tab-schedule .card__body{overflow-y:visible}
-  }
   @media (max-width:520px){
     .tl-item{grid-template-columns:52px 18px minmax(0,1fr);column-gap:10px}
   }
@@ -734,36 +727,25 @@
      现学定时页范式：**两列网格 + 显式行位**，左列 = 账号绑定 / 通知绑定，
      右列 = 凭证健康+设备伪装 / 推送预览，两列底部由 stretch 对齐。
      高度链与定时页同源。 ===================================================================== */
-  #tab-account.on{display:grid;
-    grid-template-columns:minmax(0,1.55fr) minmax(0,1fr) !important;
-    grid-template-rows:auto auto;
-    gap:16px;align-items:stretch}
-  /* 四块显式落位：左列 1、右列 2；上排 1、下排 2。
-     !important 是必须的——.tabpanel.on 的 12 列规则与 .s7/.s5 的
-     grid-column:span N 同时存在，会把这些块重新按 12 栅格摊开、
-     把两列压成 344/222px（2026-11-16 实测） */
-  #tab-account .acct-col.s7{grid-column:1 / 2 !important;grid-row:1 !important}
-  #tab-account .acct-col.s5{grid-column:2 / 3 !important;grid-row:1 !important}
-  #tab-account .card.s7{grid-column:1 / 2 !important;grid-row:2 !important}
-  #tab-account .s5.stack{grid-column:2 / 3 !important;grid-row:2 !important}
-  /* 落位后栅格宽度类失效，由列宽接管 */
-  #tab-account > .acct-col,#tab-account > .card.s7,#tab-account > .s5.stack{width:auto}
-  /* 窄屏回退（学定时页 681 行同款）：≤1099px 时 .tabpanel.on > *{grid-column:1/-1}
-     会把四块压成整行、两列塌成一列——显式改单列按原序堆叠，
-     顺序还原为：账号绑定 → 凭证健康/设备 → 通知绑定 → 推送预览 */
-  @media (max-width:1099px){
-    #tab-account.on{grid-template-columns:minmax(0,1fr) !important;
-      grid-template-rows:auto auto auto auto}
-    #tab-account .acct-col.s7{grid-column:1 / -1 !important;grid-row:1 !important}
-    #tab-account .acct-col.s5{grid-column:1 / -1 !important;grid-row:2 !important}
-    #tab-account .card.s7{grid-column:1 / -1 !important;grid-row:3 !important}
-    #tab-account .s5.stack{grid-column:1 / -1 !important;grid-row:4 !important}
-  }
-  /* 右列两块（凭证+设备）保持原堆叠间距 */
-  #tab-account .acct-col{display:flex;flex-direction:column;gap:16px;min-width:0}
-  #tab-account .s5.stack{display:flex;flex-direction:column;gap:16px;min-width:0}
-  /* 推送预览气泡在窄列/小窗下不被文字换行拉长：卡体内部滚动 */
-  #tab-account .pv-bubble{max-height:420px;overflow-y:auto}
+   /* ============ 账号与通知页布局（2026-11-25：两排居中，各占 2/3）============
+      账号绑定 / 通知绑定 上下两排，各居中占行宽 2/3——不再左右挤在一排、
+      也不拉成海带（宽度由列 66.666% 显式给定，不靠 flex-grow）。
+      窄屏回退整宽，避免 2/3 在小窗口下过窄。 ===================================================================== */
+   #tab-account.on{display:grid;
+     grid-template-columns:minmax(0,1fr) !important;
+     grid-template-rows:auto auto;
+     gap:16px;align-items:start;justify-items:center}
+   #tab-account .acct-col.s7{grid-column:1 !important;grid-row:1 !important;
+     width:66.666%}
+   #tab-account .card.s7{grid-column:1 !important;grid-row:2 !important;
+     width:66.666%}
+   @media (max-width:1099px){
+     #tab-account.on{grid-template-columns:minmax(0,1fr) !important;
+       grid-template-rows:auto auto}
+     #tab-account .acct-col.s7{grid-column:1 / -1 !important;grid-row:1 !important;width:100%}
+     #tab-account .card.s7{grid-column:1 / -1 !important;grid-row:2 !important;width:100%}
+   }
+   #tab-account .acct-col{display:flex;flex-direction:column;gap:16px;min-width:0}
 
 
      收缩 48px（只有把手）/ 展开 200px（把手 48 + 日志体 152） */
@@ -778,6 +760,13 @@
   .console-last{flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;
                 font-size:12px;color:var(--muted);white-space:nowrap;
                 overflow:hidden;text-overflow:ellipsis;text-align:right}
+  /* 诊断包导出结果行（块A 2026-11-24）：默认 hidden，成功后显示真实落点。
+     复用 row3 的「输入框+按钮」骨架，但这里三列（标签/路径/按钮）。 */
+  .diag-result{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;
+               padding:8px 12px;border-top:1px solid var(--line)}
+  .diag-result[hidden]{display:none}
+  .diag-result-label{font-size:12px;color:var(--muted);white-space:nowrap}
+  .diag-result input{min-width:0;font-family:Consolas,"Courier New",monospace;font-size:12px}
   .console-body{background:var(--bg-sub);
                 font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:12px;
                 line-height:1.8;padding:10px 16px;height:152px;overflow-y:auto;
@@ -966,9 +955,11 @@
          padding:10px 12px;font-size:12px;
          background:var(--bg-raise)}
   /* 游戏色条（2026-11-01 方案 A）：左缘 3px 签名色（--gc 由 JS 按游戏写入，
-     与热力图圆点同色）；::before 内绘制零布局位移 */
-  .acard::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;
-    border-radius:8px 0 0 8px;background:var(--gc,transparent)}
+     与热力图圆点同色）；::before 内绘制零布局位移。
+     2026-11-26 与 .gcard/.live-card 同款修正：上下内缩 10px 避开 8px 卡圆角，
+     色条自身用线宽一半（2px）圆角收端，否则两端像被切断/戳出卡片。 */
+  .acard::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;
+    border-radius:2px;background:var(--gc,transparent)}
   /* 游戏分组：组头 = 色点 + 游戏名 + 数量；组内独立网格，组间留一档呼吸 */
   .act-group{display:flex;flex-direction:column;gap:8px;min-width:0}
   .act-group + .act-group{margin-top:18px}
@@ -1009,7 +1000,7 @@
   /* 标题行 = 弹性两栏：标题文本左（截断省略），奖励徽章钉最右（2026-11-06
      用户点名：菲林/星琼不许再和标题融为一体） */
   .acard-title{display:flex;align-items:center;gap:10px;margin:0;min-width:0}
-  .acard-title-txt{flex:1 1 auto;min-width:0;font-size:1.05em;font-weight:600;line-height:1.35;
+  .acard-title-txt{flex:1 1 auto;min-width:0;font-size:1.3em;font-weight:600;line-height:1.35;
     overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;
     -webkit-box-orient:vertical;white-space:normal;text-wrap:balance}
   .acard.hero .acard-title-txt{font-size:1.5em;-webkit-line-clamp:3}
@@ -1089,6 +1080,11 @@
   .act-drawer.open .act-drawer-handle::after{transform:rotate(0deg)}
   .act-drawer-body{max-height:0;overflow:hidden;transition:max-height .3s ease}
   .act-drawer.open .act-drawer-body{max-height:40vh;overflow-y:auto;padding:2px 12px 12px}
+  /* #12：始末时间默认折叠，点倒计时（.act-cd-toggle）才展开；不撑破 grid-auto-rows */
+  /* 只去原生按钮外观，药丸底色/字号/字重/padding 仍由 .act-cd 提供（勿在此覆盖） */
+  .act-cd-toggle{appearance:none;-webkit-appearance:none;border:0;font-family:inherit;cursor:pointer;text-align:left}
+  .act-time.t-detailed{max-height:0;overflow:hidden;opacity:0;transition:max-height .25s ease,opacity .25s ease}
+  .acard.time-open .act-time.t-detailed{max-height:80px;opacity:1}
   .act-drawer .act-grid{grid-auto-rows:1fr}
   .act-drawer .acard{opacity:.5}
   .act-drawer .acard .act-prog{display:none}
@@ -1114,15 +1110,19 @@
   .gcards{display:grid;
           grid-template-columns:repeat(auto-fill, minmax(420px, 1fr));
           gap:16px;align-content:start}
-  .gcard{border-radius:8px;padding:16px 16px;min-width:0;
+  .gcard{border-radius:8px;padding:16px 16px;min-width:0;cursor:grab;
          display:flex;flex-direction:column;gap:8px;
          background:var(--bg-raise);box-shadow:var(--card-shadow);
          transition:box-shadow .2s ease, background-color .2s ease}
-  /* 同 .card：outline 不受卡内不透明背景影响 */
+  /* Hover 描边用 outline（2026-11-26 二次纠正）：outline 按规范绘制在元素
+     及其所有后代之上，是业界处理「border 被子元素遮挡」的标准做法
+     （stackoverflow「CSS hover using Outline not working」/ `*:hover` 实践均如此）。
+     曾误改成 box-shadow:inset —— 那属于背景绘制层，一定被 ::before 竖线压住，
+     是退步。::before 不得设 z-index，否则会自建层叠上下文抢叠 outline。 */
+  .gcard.is-dragging,.live-card.is-dragging{opacity:.5;box-shadow:0 8px 24px rgba(0,0,0,.2)}
   .gcard:hover, .gcard.active{
     outline:1px solid var(--accent-blue);outline-offset:-1px;
-    position:relative;z-index:60}
-  .gcard-head{display:flex;align-items:center;gap:8px;min-width:0}
+    position:relative;z-index:60}  .gcard-head{display:flex;align-items:center;gap:8px;min-width:0}
   .gcard-ico{width:40px;height:40px;border-radius:8px;object-fit:cover;flex:none}
   .gcard-daily{display:flex;align-items:center;gap:6px;min-height:20px;
                font-size:12px;overflow:hidden}
@@ -1181,16 +1181,18 @@
   /* 卡片数据到达闪光：950ms 提亮渐隐（2026-11-14 用户裁决恢复） */
   .rl-flash{animation:rl-flash .95s ease}
   @keyframes rl-flash{from{filter:brightness(1.35)}to{filter:brightness(1)}}
-  .hm-scroll{max-height:346px;overflow-y:auto;border-radius:8px}
+  /* 2026-11-25：去掉卡内 max-height/滚动，热力图按内容自然长高，
+     整页滚动由 .main 统一承担（和定时页/设置页一致，不再画中画） */
+  .hm-scroll{max-height:none;overflow-y:visible;border-radius:8px}
   .hm-scroll .heatmap{border-radius:0}
   .hm-row{display:grid;grid-template-columns:150px repeat(7,1fr);gap:8px;min-width:0;
-          flex:0 0 auto;height:44px}   /* 行高固定 44px，不拉伸不压缩 */
+          flex:0 0 auto;height:52px}   /* 行高固定 52px，不拉伸不压缩（2026-11-26 44→52） */
   .hm-row.hm-head{flex:0 0 auto;height:auto;position:sticky;top:0;z-index:2;
           background:var(--bg-sub)}   /* 表头吸顶，滚动能看到今天是几号 */
   @media (max-width:760px){ .hm-row{grid-template-columns:96px repeat(7,1fr)} }
   .hm-label{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;
     min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .hm-cell{height:44px;border-radius:4px;display:flex;align-items:center;
+  .hm-cell{height:52px;border-radius:4px;display:flex;align-items:center;
     justify-content:center;font-size:12px;font-weight:600;min-width:0}
   /* 可长按补录的手动格：果冻 hover（Discord 图标三件套——缩放+圆角 morph
      + overshoot 贝塞尔回弹），按住时压得更深；title 兜底触屏。
@@ -1245,6 +1247,24 @@
   .ch-item > div{display:flex;align-items:center;gap:8px;flex:none}
   .ch-item b{font-size:15px;line-height:1.4}
   .ch-item small{display:none}
+  /* 渠道编辑区容器（优化清单 #14）：默认单列=原来的切换行为；
+     ≥1000px 最大化窗口改并排两列，两个渠道同屏可见，吃满 7 列卡宽 */
+  .ch-editors{display:block}
+  /* 渠道列标签（2026-11-26 用户要求）：并排时各自贴在对应 key 输入框上方、
+     与输入框左边缘对齐。小窗口不并排，标签隐藏、仍靠上方切换胶囊选渠道 */
+  .ch-label{display:none}
+  .ch-label b{font-size:15px;font-weight:700}
+  .ch-label .ch-ind{margin-left:8px}
+  @media (min-width:1000px){
+    /* 并排：隐藏顶部切换胶囊，改用各列自己的标签（贴 key 输入框上方、左对齐） */
+    #tab-account .ch-list{display:none}
+    .ch-editors{display:grid;grid-template-columns:1fr 1fr;gap:16px;
+      align-items:start}
+    /* 并排时强制两个编辑区都显示——ed-qmsg 自带 [hidden]，
+       不覆盖的话只能看到一个，等于没并排 */
+    .ch-editors > div{display:block}
+    .ch-label{display:flex;align-items:center;margin:0 0 8px}
+  }
   /* 名字右侧状态指示：6px 圆点 + 11px 状态字（有值=绿「已配置」/ 无值=灰「未配置」） */
   .ch-ind{display:inline-flex;align-items:center;gap:4px;margin-left:6px;vertical-align:1px}
   .ch-dot{width:6px;height:6px;border-radius:50%;background:#94a3b8;flex:none;
@@ -1389,13 +1409,22 @@
      「宽度由列数吸收」的正确机制；420px 下限保证卡内进度条不失真 */
   #live-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px}
   #live-grid .emptybox{grid-column:1/-1}
-  .live-card{background:var(--bg-raise);border-radius:8px;padding:14px 16px;min-width:0;
+  .live-card{background:var(--bg-raise);border-radius:8px;padding:14px 16px;min-width:0;cursor:grab;
              position:relative;box-shadow:var(--card-shadow);
              transition:box-shadow .2s ease, background-color .2s ease}
-  /* 游戏身份色条（与 .acard 同机制同色源）：概览卡/实时卡左缘 3px 签名色 */
+  /* 与日常概览 .gcard:hover 同款 hover（优化清单 #7）：outline 描边不用 border，
+     z-index 压过卡片避免被邻卡盖住；outline 绘制在后代之上，不会被左竖线遮挡 */
+  .live-card:hover{outline:1px solid var(--accent-blue);outline-offset:-1px;
+                   position:relative;z-index:60}
+  /* 游戏身份色条（与 .acard 同机制同色源）：概览卡/实时卡左缘 3px 签名色。
+     2026-11-26 修正（对标业界做法）：卡片是 8px 圆角，色条若是 top:0/bottom:0
+     的方角矩形，四角会顶到弧线外的透明区、视觉上"戳出"卡片。
+     正解两条：①上下各内缩（这里 10px > 卡圆角 8px，确保只落在直边上）；
+     ②色条自身两端用**线宽一半**的圆角（3px → 1.5px），这是引用块竖线的
+     通行处理方式，端点才不会显得被切断。 */
   .gcard,.live-card{position:relative}
-  .gcard::before,.live-card::before{content:"";position:absolute;left:0;top:0;bottom:0;
-    width:3px;border-radius:8px 0 0 8px;background:var(--gc,transparent)}
+  .gcard::before,.live-card::before{content:"";position:absolute;left:0;top:10px;bottom:10px;
+    width:3px;border-radius:2px;background:var(--gc,transparent)}
   .live-card-head{display:flex;align-items:center;gap:8px;
     background:var(--bg-head);
     background:color-mix(in srgb, var(--gc,transparent) 7%, var(--bg-head));
@@ -1494,28 +1523,22 @@
   .hm-cell.dim{opacity:.28}
   .month-nav{display:flex;gap:6px;margin-left:10px}
   .modal--month .seg-mini{margin-left:10px}
-  /* 热力日历（GitHub 贡献图范式）：7 列按周分行，深浅=当日完成游戏数 */
+  /* 月报总表（2026-11-27 #12 定稿）：去颜色深浅，格子写日期+游戏完成数（显示即实际） */
   .mc-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
   .mc-wd{font-size:11px;color:var(--muted);text-align:center}
-  .mc-day{height:30px;border-radius:4px;display:flex;align-items:center;
-    justify-content:center;font-size:11px;color:var(--text-secondary);cursor:default}
+  .mc-day{height:34px;border-radius:4px;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:1px;background:var(--subtle);
+    font-size:11px;color:var(--text-secondary);cursor:default}
+  .mc-day span{line-height:12px}
+  .mc-day em{font-style:normal;font-size:10px;line-height:11px;color:var(--ok)}
   .mc-day.blank{background:transparent}
   .mc-day.future{opacity:.25}
   .mc-day.today{box-shadow:inset 0 0 0 2px var(--brand)}
-  .mc-l0{background:var(--subtle)}
-  /* 8 档色梯（2026-11-09：八款游戏随监控数自适应，桶位铺满浅→深） */
-  .mc-l1{background:color-mix(in srgb, var(--ok) 14%, var(--bg-elevated))}
-  .mc-l2{background:color-mix(in srgb, var(--ok) 26%, var(--bg-elevated))}
-  .mc-l3{background:color-mix(in srgb, var(--ok) 38%, var(--bg-elevated))}
-  .mc-l4{background:color-mix(in srgb, var(--ok) 50%, var(--bg-elevated))}
-  .mc-l5{background:color-mix(in srgb, var(--ok) 62%, var(--bg-elevated))}
-  .mc-l6{background:color-mix(in srgb, var(--ok) 74%, var(--bg-elevated))}
-  .mc-l7{background:color-mix(in srgb, var(--ok) 87%, var(--bg-elevated))}
-  .mc-l8{background:var(--ok);color:#fff}
   .mc-day.mc-open{cursor:pointer}
   /* 月报总表长按 → 当天逐游戏明细弹窗（2026-11-18）：点一行=补录/撤销 */
-  /* DOM 里它在 month-modal 之前，同级 z-index 会被月报弹窗盖住——抬一层 */
+  /* DOM 里这三个浮层都在 month-modal 之前，同级 z-index 会被月报盖住——抬一层 */
   #monthday-modal{z-index:1001}
+  #dlfix-modal{z-index:1001}
   .monthday-list{display:flex;flex-direction:column;gap:6px;
     max-height:52vh;overflow:auto;padding:2px}
   .monthday-row{display:flex;align-items:center;gap:9px;padding:9px 12px;
@@ -1623,12 +1646,7 @@
   .unit-field .u-pre,.unit-field .u-suf{flex:none;font-size:13px;color:var(--muted)}
   .unit-field input{flex:1;min-width:0}
 
-  /* ---- 手动打卡（2026-11-12）---- */
-  /* auto-fit 会把空轨道塌缩成 0 → 单卡被拉满整行；auto-fill 保留空轨道，
-     手动打卡卡与上方游戏网格永远同宽同列 */
-  #manual-group .gcards{grid-template-columns:repeat(auto-fill, minmax(420px, 1fr));margin-top:16px}
-@media (max-width:1099px){
-  #manual-group .gcards{grid-template-columns:repeat(auto-fill, minmax(300px, 1fr));margin-top:16px}}
+  /* ---- 手动打卡（2026-11-12；2026-11-26 起与游戏卡合并同一 .gcards 网格）---- */
   /* 首字占位框：复用 gcard-ico 尺寸（40px），无图标游戏的兜底也顺带受益 */
   .gcard-ico.ph{display:grid;place-items:center;background:var(--subtle);
     font-size:18px;font-weight:700;color:var(--fg);line-height:1;padding:0;
@@ -1645,6 +1663,9 @@
   .dl-row:last-child{border-bottom:none}
   .dl-row.is-done{opacity:.55}
   .dl-row.is-off{opacity:.4}
+  .drag-handle{flex:none;color:var(--muted);opacity:.45;cursor:grab;user-select:none;font-size:13px;line-height:1}
+  .drag-handle:hover{opacity:1}
+  .dl-row.is-dragging{opacity:.5}
   .dl-check{flex:none;width:16px;height:16px;accent-color:var(--brand)}
   .dl-main{flex:1;min-width:0;display:flex;flex-direction:column}
   .dl-name{font-size:14px;color:var(--fg);line-height:1.4;
@@ -1690,6 +1711,7 @@
   .modal--bgrisk .row3{grid-template-columns:1fr 1fr}   /* 取消/确认平分 */
   .modal--dlfix .row3{grid-template-columns:1fr 1fr}    /* 取消/确认平分 */
   .modal--dlfix{max-width:360px}
+  .modal--sync-order .row3{grid-template-columns:repeat(3,1fr)} /* 取消/不同步/同步 三等分一行 */
 
   .bgrisk-body p{margin:6px 0}
   .bgrisk-body ul{margin:6px 0 2px;padding-left:18px;display:flex;
@@ -1719,3 +1741,17 @@
                background:var(--btn-bg);color:var(--fg);
                box-shadow:0 1px 4px rgba(0,0,0,.25)}
   .conn-banner.err{background:var(--err,#e06055);color:#fff}
+  /* 多提醒时刻（2026-11-25）：standalone 项一天多次提醒，每行一个时刻+删除 */
+  .df-times{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+  .df-time-line{display:flex;align-items:center;gap:6px}
+  .df-time-line input[type=time]{flex:1;min-width:0;background:var(--subtle);
+    border:1px solid var(--line);border-radius:8px;padding:8px 10px;
+    color:var(--fg);font-family:inherit;font-size:14px}
+  .df-time-del{flex:none;width:26px;padding:0}
+  .df-time-add{flex:none}
+  .df-hint{color:var(--muted);font-size:12px;line-height:1.5}
+  /* 手机连接（M1） */
+  .mobile-pair{display:flex;flex-direction:column;gap:10px}
+  .mobile-kv{display:flex;align-items:baseline;gap:10px}
+  .mobile-kv-k{color:var(--muted);font-size:14px;flex:none}
+  .mobile-kv-v{color:var(--fg);font-size:26px;font-weight:700;letter-spacing:3px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

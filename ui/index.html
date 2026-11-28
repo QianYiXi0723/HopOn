@@ -99,7 +99,7 @@
       <div class="kpi-sub" id="k-resin-sub">查询后显示</div>
     </div>
     <button type="button" class="kpi-toggle" id="kpi-toggle" aria-expanded="true"
-            data-tip="收起/展开顶部摘要">收起</button>
+            data-tip="收起顶部摘要">收起</button>
   </div>
 
   <!-- ======================= 每日报表 ======================= -->
@@ -107,7 +107,7 @@
     <section class="card s12" id="week-card">
       <div class="card-head">
         <h2><svg class="ico"><use href="#i-calendar"/></svg> 本周汇总</h2>
-        <span class="q" data-tip="本周和上周的完成率对比，和每周日晚 9 点发给你的周报是一套算法（查过但没做完的天才算「漏」）；每天哪天漏了看下面的七日报表"></span>
+        <span class="q" data-tip="本周和上周的完成率对比，和每周日晚 9 点的周报算法一致（查过但没做完的天才算「漏」）；每天哪天漏了看下面的七日报表"></span>
         <span class="spacer"></span>
         <span class="badge" id="week-badge">-</span>
         <button type="button" class="btn sm" id="btn-run-now" style="height:24px" data-tip="立刻检查一遍所有游戏、更新报表，不用等下一个自动时间">立即巡检</button>
@@ -119,13 +119,12 @@
     <section class="card s12 card--protagonist">
       <div class="card-head">
         <h2><svg class="ico"><use href="#i-grid"/></svg> 日常概览
-          <span class="q" data-tip="每款游戏/手动打卡项一张卡：今日完成状态、当前体力与连续打卡天数"></span>
+          <span class="q" data-tip="每款游戏/手动打卡项一张卡：今日完成状态、当前体力与连续打卡天数；自定义提醒也可在屏幕右下角托盘图标右键打卡"></span>
         </h2>
         <span class="spacer"></span>
         <button type="button" class="btn sm" id="btn-stats-refresh" style="height:24px" data-tip="重新查一遍所有游戏并刷新本页（官方限制不能连着查，大约要等 5~15 秒）">刷新</button>
       </div>
       <div id="h-stats"></div>
-      <div id="manual-group" hidden></div>
     </section>
 
     <section class="card s12">
@@ -180,7 +179,7 @@
       <section class="card">
         <div class="card-head">
           <h2><svg class="ico"><use href="#i-key"/></svg> 账号绑定</h2>
-          <span class="q" data-tip="点击胶囊更新登录凭证：米游社 / 森空岛为扫码，库街区为验证码或 Token。胶囊上的黄点表示该平台还有游戏未绑定，绑定后自动熄灭"></span>
+          <span class="q" data-tip="点击胶囊更新登录凭证：米游社 / 森空岛用扫码，库街区用验证码或密钥。黄点表示该平台还有游戏未绑定，绑定后自动熄灭"></span>
         </div>
         <div class="card-body">
           <div class="caps-row">
@@ -204,9 +203,7 @@
           <details class="card set-item" id="acc-monitor" style="margin-top:10px">
             <summary class="card-head set-head">
               <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-gamepad"/></svg></i>
-                <span class="set-txt"><b>游戏监控</b>
-                  <span class="q" data-tip="开启的游戏参与每日巡检并推送通知；关闭则不再巡检、不再推送。点击卡片任意位置即可切换"></span>
-                </span>
+                <span class="set-txt"><b>游戏监控<span class="q" data-tip="开启的游戏参与每日巡检并推送通知；关闭则不再巡检、不再推送。点击卡片任意位置即可切换"></span></b></span>
               </span>
               <span class="set-sum" id="sum-monitor"></span>
               <span class="set-end">
@@ -266,22 +263,14 @@
               </div>
             </div>
           </details>
-        </div>
-      </section>
-    </div>
-
-    <div class="acct-col s5">
-      <!-- 凭证健康：折叠抽屉（2026-11-06 用户要求——小窗口下要先翻很久才找得到
-           通知绑定，把凭证健康与游戏监控都收成抽屉，默认只看摘要） -->
-      <details class="card set-item" id="acc-cred">
-        <summary class="card-head set-head">
-          <h2><svg class="ico"><use href="#i-shield-check"/></svg> 凭证健康
-            <span class="q" data-tip="绿点 = 已绑定 · 黄点 = 超过 7 天未更新 · 红点 = 未绑定；时间为相对时间，从未扫码更新的显示「从未更新」，下次扫码后开始记录"></span>
-          </h2>
-          <span class="spacer"></span>
-          <span class="badge" id="cred-health-badge">-</span>
-        </summary>
-        <div class="set-body">
+          <details class="card set-item" id="acc-cred">
+            <summary class="card-head set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-shield-check"/></svg></i>
+                <span class="set-txt"><b>凭证健康<span class="q" data-tip="绿点 = 已绑定 · 黄点 = 超过 7 天未更新 · 红点 = 未绑定；时间按多久以前显示，没扫码过的写「从未更新」，扫码后开始记录"></span></b></span>
+              </span>
+              <span class="set-sum"><span class="badge" id="cred-health-badge">-</span></span>
+            </summary>
+<div class="set-body">
           <div id="cred-health"><div class="emptybox">读取中…</div></div>
           <!-- 三色图例常驻外显（Nielsen 启发式 6「靠识别而非回忆」）：
                色点语义与行内 .cred-dot 同类同名，措辞与行文案逐字一致 -->
@@ -291,20 +280,19 @@
             <span><span class="cred-dot err"></span>未绑定</span>
           </div>
         </div>
-      </details>
-
-      <!-- 设备伪装：点击入口卡弹配置弹窗（低频专注任务用模态，不再抽屉展开）。
-           2026-11-05 P4：定位为「高级·可选」——常规用户不需要碰，APK 也不随包分发 -->
-      <section class="card dev-entry" id="dev-card" onclick="openDev()">
-        <div class="card-head">
-          <h2><svg class="ico"><use href="#i-shield"/></svg> 设备伪装
-            <span class="badge">高级 · 可选</span>
-            <span class="q" data-tip="第一次用会随机挑一台常见手机型号，之后固定不变。被游戏官方拦住多半是网络被盯上，换机型救不了急；频繁换反而更像可疑设备，更容易被拦。配套的「设备信息」App 需要另外单独下载"></span>
-          </h2>
-          <span class="spacer"></span>
-          <svg class="dev-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      
+          </details>
+          <div class="card set-item set-item--flat" id="dev-card" onclick="openDev()">
+            <div class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-shield"/></svg></i>
+                <span class="set-txt"><b>设备伪装<span class="q" data-tip="首次使用会随机选一个常见手机型号，之后固定。更换机型未必能解除拦截，频繁改反而更容易被判定异常，建议稳定使用。配套的「设备信息」App 需单独下载。"></span></b></span>
+                <span class="set-sum"><span class="badge">高级 · 可选</span></span>
+              </span>
+            </div>
+          </div>
         </div>
       </section>
+    </div>
 
       <div class="modal-mask" id="dev-modal" hidden>
         <div class="modal modal--dev">
@@ -358,7 +346,7 @@
           </div>
         </div>
       </div>
-    </div>
+
 
     <!-- ======== 通知绑定（并入账号页）：渠道切换改分段控件——约定形态自带
          可点击意符（Norman），原「渠道」空卡删除；两卡配满 12 栅格
@@ -381,69 +369,36 @@
             <div><b>Qmsg 酱</b><span class="ch-ind"><span class="ch-dot" id="ch-dot-qmsg"></span><span class="ch-state" id="ch-state-qmsg">读取中…</span></span><small>推送到 QQ</small></div>
           </div>
         </div>
-        <div id="ed-serverchan">
-          <div class="field">
-            <input type="password" id="serverchan-key" autocomplete="off" spellcheck="false"
-                   autocapitalize="off" placeholder="SCT 开头的 SendKey">
+        <div class="ch-editors">
+          <div id="ed-serverchan">
+            <div class="ch-label"><b>Server酱</b></div>
+            <div class="field">
+              <input type="password" id="serverchan-key" autocomplete="off" spellcheck="false"
+                     autocapitalize="off" placeholder="SCT 开头的 SendKey">
+            </div>
+            <div class="hint" id="serverchan-hint">正在读取…</div>
+            <div class="row3" style="margin-top:14px">
+              <label class="opt" style="height:40px"><input type="checkbox" id="serverchan-enabled"> 启用 Server酱</label>
+            </div>
           </div>
-          <div class="hint" id="serverchan-hint">正在读取…</div>
-          <div class="row3" style="margin-top:14px">
-            <label class="opt" style="height:40px"><input type="checkbox" id="serverchan-enabled"> 启用 Server酱</label>
-          </div>
-        </div>
-        <div id="ed-qmsg" hidden>
-          <div class="field">
-            <input type="password" id="qmsg-key" autocomplete="off" spellcheck="false"
-                   autocapitalize="off" placeholder="Qmsg 酱的 key">
-          </div>
-          <div class="hint" id="qmsg-hint">正在读取…</div>
-          <div class="row3" style="margin-top:14px">
-            <label class="opt" style="height:40px"><input type="checkbox" id="qmsg-enabled"> 启用 Qmsg 酱</label>
+          <div id="ed-qmsg" hidden>
+            <div class="ch-label"><b>Qmsg 酱</b></div>
+            <div class="field">
+              <input type="password" id="qmsg-key" autocomplete="off" spellcheck="false"
+                     autocapitalize="off" placeholder="Qmsg 酱的 key">
+            </div>
+            <div class="hint" id="qmsg-hint">正在读取…</div>
+            <div class="row3" style="margin-top:14px">
+              <label class="opt" style="height:40px"><input type="checkbox" id="qmsg-enabled"> 启用 Qmsg 酱</label>
+            </div>
           </div>
         </div>
         <div class="toolbar">
           <button type="button" id="btn-save" class="btn primary">保存配置</button>
+          <button type="button" id="btn-test" class="btn"
+                  title="使用当前输入的值试发一条，不会写入配置">发送测试推送</button>
         </div>
-      </div>
-    </section>
-
-    <div class="s5 stack">
-      <section class="card">
-        <div class="card-head">
-          <h2><svg class="ico"><use href="#i-mail"/></svg> 推送预览
-            <span class="q" data-tip="按当前启用的游戏与最近一次巡检结果，模拟手机收到的推送样式；仅预览，不发送"></span>
-          </h2>
-          <span class="spacer"></span>
-          <span class="badge" id="pv-channel">-</span>
-        </div>
-        <div class="card-body">
-          <div class="phone-mock">
-            <div class="pv-bubble">
-              <div class="pv-app"><i></i>HopOn</div>
-              <div class="pv-title" id="pv-title">-</div>
-              <div class="pv-body" id="pv-body">-</div>
-            </div>
-          </div>
-          <div class="toolbar">
-            <button type="button" id="btn-test" class="btn"
-                    title="使用当前输入的值试发一条，不会写入配置">发送测试推送</button>
-          </div>
-          <div id="test-result" hidden></div>
-        </div>
-      </section>
-    </div>
-
-    <!-- 最近推送（结构化 push_history.json，成功/失败都记） -->
-    <section class="card s12">
-      <div class="card-head">
-        <h2><svg class="ico"><use href="#i-history"/></svg> 最近推送
-          <span class="q" data-tip="真实发到手机上的通知记录（测试和定时推送都算，成功失败都有），最多显示 8 条；太长的会折叠，点右上角箭头展开"></span>
-        </h2>
-        <span class="spacer"></span>
-        <button type="button" class="btn sm" id="btn-push-refresh">刷新</button>
-      </div>
-      <div class="card-body">
-        <div class="recent" id="pv-recent"><div>读取中…</div></div>
+        <div id="test-result" hidden></div>
       </div>
     </section>
 
@@ -543,7 +498,7 @@
     <section class="card card--times sch-times">
       <div class="card-head card__header">
         <h2><svg class="ico"><use href="#i-clock"/></svg> 提醒时间点
-          <span class="q" data-tip="每天到点检查一次并推送；点击时间轴空白处直接添加；拖动圆点改时间（吸附 5 分钟，按住 Shift 精调到 1 分钟，拖动中按 Esc 取消）；修改立即生效，无需重启"></span>
+          <span class="q" data-tip="每天到点检查并推送。点时间轴空白处添加；拖动圆点改时间（按 5 分钟跳），按住 Shift 可精确到 1 分钟，按 Esc 取消。改完立即生效。"></span>
         </h2>
         <span class="spacer"></span>
         <span class="badge" id="d-count">-</span>
@@ -561,95 +516,56 @@
           <button id="btn-add-time" class="btn">添加</button>
         </div>
       </div>
-      <div class="daemon-bar">
-        <span class="daemon-title"><i class="dot" id="d-dot"></i><svg class="ico"><use href="#i-shield"/></svg> 守护进程</span>
-        <span class="badge" id="d-state" title="">运行中</span>
-        <span class="daemon-kv"><span>下次</span><b id="d-next">-</b></span>
-        <span class="daemon-kv"><span>最近</span><b id="d-last">-</b></span>
-        <span class="daemon-kv daemon-kv--opt"><span>运行</span><b id="d-since">-</b></span>
-        <span class="daemon-kv"><span>参与检查</span><b id="d-games">-</b></span>
-        <span class="daemon-kv"><span title="守护进程每 30 秒汇报一次运行状态；超过 2 分钟没汇报会显示为未运行">最后活跃</span><b id="d-heart">-</b></span>
-        <span class="spacer"></span>
-        <label class="toggle" title="启动/停止守护进程（拨到关=停止本次运行，开机自启设置不变）"><input type="checkbox" id="daemon-toggle"><i></i></label>
-      </div>
     </section>
 
     <!-- B 卡：规则列表（三段式行，列表限宽 720px，卡体内滚动） -->
     <section class="card card--rules set-card">
       <div class="card-head card__header">
-        <h2><svg class="ico"><use href="#i-gear"/></svg> 开机与提醒行为</h2>
+        <h2><svg class="ico"><use href="#i-gear"/></svg> 设置</h2>
         <span class="spacer"></span>
       </div>
       <div class="card__body">
         <div class="rule-list">
+          <!-- 手机连接（M1）：开关+二维码，移进设置卡首位，小窗口也好找 -->
+          <details class="set-item" id="acc-dailies">
+            <summary class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-list"/></svg></i>
+                <span class="set-txt"><b>自定义提醒<span class="q" data-tip="自己加想被提醒的事，可选每天或指定星期、一个或多个时间点；到点推送，也能在手机端打卡"></span></b></span>
+              </span>
+              <span class="set-sum" id="sum-dailies">读取中…</span>
+              <span class="set-end"></span>
+            </summary>
+            <div class="set-body">
+              <div id="dailies-list"><div class="hint">读取中…</div></div>
+              <button type="button" class="btn" id="btn-dailies-add" style="width:100%;margin-top:8px">＋ 新增提醒</button>
+            </div>
+          </details>
+
+          <details class="set-item" id="mobile-card">
+            <summary class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-link"/></svg></i>
+                <span class="set-txt"><b>手机连接
+                  <span class="q" data-tip="开启后手机可以连接这台电脑，查看体力、每日进度并打卡。手机连同一 WiFi，搜索这台电脑并输入下方 6 位码即可；不用时关掉开关"></span></b>
+                </span>
+              </span>
+              <span class="set-sum" id="mobile-state">未开启</span>
+              <span class="set-end">
+                <label class="toggle" id="mobile-toggle-label"><input type="checkbox" id="mobile-toggle"><i></i></label>
+              </span>
+            </summary>
+            <div class="set-body" id="mobile-body">
+              <div class="mobile-pair">
+                <div class="mobile-kv"><span class="mobile-kv-k">验证码：</span><span class="mobile-kv-v" id="mobile-code">------</span></div>
+                <div class="mobile-kv"><span class="mobile-kv-k">IP地址：</span><span class="mobile-kv-v" id="mobile-ip">—</span></div>
+                <div class="hint">手机点「搜索附近的电脑」→ 选这台 → 输 6 位码 · 不用时关掉开关</div>
+                <div class="hint">手机端：<a href="https://github.com/QianYiXi0723/HopOn.Mobile/releases/latest" target="_blank" rel="noopener">下载安装</a></div>
+              </div>
+            </div>
+          </details>
+
           <!-- 2026-11-06 纯介绍型抽屉退役：body 只有说明文字的行不再做抽屉
                （展开的唯一产出是读一段话，却让开关嵌在 summary 里被展开点击
                误拨——开机自启「每次打开变关闭」的根因）。说明收进问号悬浮 -->
-          <div class="set-item set-item--flat" id="acc-autostart">
-            <div class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-laptop"/></svg></i>
-                <span class="set-txt"><b>开机自启动
-                  <span class="q" data-tip="打开后开机就会自动在后台运行，屏幕右下角托盘能看到小图标；你的账号、记录等数据不受开关和卸载影响。软件搬家后这里会提示「路径已失效」，关掉再开一次就好"></span></b>
-                </span>
-              </span>
-              <span class="set-sum" id="autostart-state">读取中</span>
-              <span class="set-end">
-                <label class="toggle"><input type="checkbox" id="autostart-toggle"><i></i></label>
-              </span>
-            </div>
-            <div class="hint" id="autostart-hint" hidden>读取中…</div>
-          </div>
-
-          <div class="set-item set-item--flat" id="acc-alwaysnotify">
-            <div class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-upload"/></svg></i>
-                <span class="set-txt"><b>完成也推送
-                  <span class="q" data-tip="平时只在有事情没做完时才推送；打开后哪怕全做完了也发一条「都完成了」，免得你以为软件没在干活"></span></b>
-                </span>
-              </span>
-              <span class="set-sum" id="sum-alwaysnotify">读取中…</span>
-              <span class="set-end">
-                <label class="toggle"><input type="checkbox" id="always-notify"><i></i></label>
-              </span>
-            </div>
-          </div>
-
-          <details class="set-item" id="acc-catchup">
-            <summary class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-moon"/></svg></i>
-                <span class="set-txt"><b>休眠提醒</b></span>
-              </span>
-              <span class="set-sum" id="sum-catchup"></span>
-              <span class="set-end">
-                <label class="toggle"><input type="checkbox" id="catch-up-toggle"><i></i></label>
-              </span>
-            </summary>
-            <div class="set-body">
-              <div class="row3">
-                <input type="number" id="catch-up-minutes" min="0" max="720" step="30">
-                <button id="btn-catch-up" class="btn">保存</button>
-              </div>
-              <div class="hint">休眠或关机错过时间点后，在窗口内补跑一次。单位：分钟，最大 720；0 = 不补发。</div>
-            </div>
-          </details>
-
-          <details class="set-item" id="acc-bgrefresh">
-            <summary class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-history"/></svg></i>
-                <span class="set-txt"><b>后台静默刷新
-                  <span class="q" data-tip="不用打开软件，自动帮你更新体力面板；不影响日常记录和报表"></span></b>
-                </span>
-              </span>
-              <span class="set-sum" id="sum-bgrefresh">读取中…</span>
-              <span class="set-end">
-                <label class="toggle"><input type="checkbox" id="bg-refresh-toggle"><i></i></label>
-              </span>
-            </summary>
-            <div class="set-body">
-              <div id="bg-refresh-grid" class="bgr-grid"></div>
-            </div>
-          </details>
-
           <details class="set-item" id="acc-resource">
             <summary class="set-head">
               <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-bell"/></svg></i>
@@ -693,6 +609,20 @@
             </div>
           </details>
 
+          <div class="set-item set-item--flat" id="acc-alwaysnotify">
+            <div class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-upload"/></svg></i>
+                <span class="set-txt"><b>完成也推送
+                  <span class="q" data-tip="默认仅在有未完成项时推送；开启后即使全部完成，也会发送一条完成通知。"></span></b>
+                </span>
+              </span>
+              <span class="set-sum" id="sum-alwaysnotify">读取中…</span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="always-notify"><i></i></label>
+              </span>
+            </div>
+          </div>
+
           <details class="set-item" id="acc-activity">
             <summary class="set-head">
               <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-hourglass"/></svg></i>
@@ -727,10 +657,94 @@
             </div>
           </details>
 
+          <details class="set-item" id="acc-quiet">
+            <summary class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-clock"/></svg></i>
+                <span class="set-txt"><b>免打扰时段<span class="q" data-tip="这个时间段内不发任何推送，到点自动恢复；适合睡觉和上班时段"></span></b></span>
+              </span>
+              <span class="set-sum" id="sum-quiet">读取中…</span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="quiet-toggle"><i></i></label>
+              </span>
+            </summary>
+            <div class="set-body">
+              <div class="row3">
+                <input type="time" id="quiet-start" value="23:00">
+                <input type="time" id="quiet-end" value="08:00">
+                <button id="btn-quiet-save" class="btn">保存时段</button>
+              </div>
+              <div class="hint">时段内所有推送顺延（可跨零点）；未完成/体力溢出等条件会自然重现，明早自动补推。</div>
+            </div>
+          </details>
+        <details class="set-item" id="acc-bgrefresh">
+            <summary class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-history"/></svg></i>
+                <span class="set-txt"><b>后台静默刷新
+                  <span class="q" data-tip="不用打开软件，自动帮你更新体力面板；不影响日常记录和报表"></span></b>
+                </span>
+              </span>
+              <span class="set-sum" id="sum-bgrefresh">读取中…</span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="bg-refresh-toggle"><i></i></label>
+              </span>
+            </summary>
+            <div class="set-body">
+              <div id="bg-refresh-grid" class="bgr-grid"></div>
+            </div>
+          </details>
+
+          <details class="set-item" id="acc-catchup">
+            <summary class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-moon"/></svg></i>
+                <span class="set-txt"><b>休眠提醒<span class="q" data-tip="休眠或关机错过巡检后，在设定分钟数内恢复运行会自动补跑一次，超时不补；填 0 不补发"></span></b></span>
+              </span>
+              <span class="set-sum" id="sum-catchup"></span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="catch-up-toggle"><i></i></label>
+              </span>
+            </summary>
+            <div class="set-body">
+              <div class="row3">
+                <input type="number" id="catch-up-minutes" min="0" max="720" step="30">
+                <button id="btn-catch-up" class="btn">保存</button>
+              </div>
+            </div>
+          </details>
+
+          <!-- 守护进程：与其他设置项同构的 flat 单行（2026-11-28 用户拍板）。
+               只保留开关，状态数字（下次/最近/运行/参与/活跃）一律不展示。 -->
+          <div class="set-item set-item--flat" id="acc-daemon">
+            <div class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-shield"/></svg></i>
+                <span class="set-txt"><b>守护进程
+                  <span class="q" data-tip="守护进程在后台维持定时检查与推送，关掉窗口也照常运行；开关只管本次运行，不影响开机自启"></span></b>
+                </span>
+              </span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="daemon-toggle"><i></i></label>
+              </span>
+            </div>
+          </div>
+
+          <div class="set-item set-item--flat" id="acc-autostart">
+            <div class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-laptop"/></svg></i>
+                <span class="set-txt"><b>开机自启动
+                  <span class="q" data-tip="开机后自动在后台运行，托盘常驻图标。账号与记录不受开关和卸载影响；若提示「路径已失效」，关闭再开启即可。"></span></b>
+                </span>
+              </span>
+              <span class="set-sum" id="autostart-state">读取中</span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="autostart-toggle"><i></i></label>
+              </span>
+            </div>
+            <div class="hint" id="autostart-hint" hidden>读取中…</div>
+          </div>
+
           <details class="set-item" id="acc-av">
             <summary class="set-head">
               <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-shield"/></svg></i>
-                <span class="set-txt"><b>杀软拦截自检</b></span>
+                <span class="set-txt"><b>杀软拦截自检<span class="q" data-tip="检查杀毒软件是否误拦本程序，被拦会导致检查失败；误拦时把它加进信任名单"></span></b></span>
               </span>
               <span class="set-sum" id="sum-av">尚未自检</span>
               <span class="set-end">
@@ -760,54 +774,35 @@
             </div>
           </details>
 
-          <details class="set-item" id="acc-dailies">
+          <details class="set-item" id="acc-weekly">
             <summary class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-list"/></svg></i>
-                <span class="set-txt"><b>自定义提醒</b></span>
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-clock"/></svg></i>
+                <span class="set-txt"><b>周常提醒<span class="q" data-tip="到设定时间点推一句「该清周常了」，不按游戏实际完成情况判断；默认关闭"></span></b></span>
               </span>
-              <span class="set-sum" id="sum-dailies">读取中…</span>
-              <span class="set-end"></span>
+              <span class="set-sum" id="sum-weekly">已关闭</span>
+              <span class="set-end"><label class="toggle" id="weekly-toggle-label" onclick="event.stopPropagation()"><input type="checkbox" id="weekly-toggle"><i></i></label></span>
             </summary>
             <div class="set-body">
-              <div id="dailies-list"><div class="hint">读取中…</div></div>
-              <button type="button" class="btn" id="btn-dailies-add" style="width:100%;margin-top:8px">＋ 新增提醒</button>
+              <div class="hint">提醒时刻（最多 5 个）：</div>
+              <div class="chips" id="weekly-times"></div>
+              <div class="row3 weekly-add">
+                <select id="weekly-new-weekday">
+                  <option value="0">周一</option><option value="1">周二</option>
+                  <option value="2">周三</option><option value="3">周四</option>
+                  <option value="4">周五</option><option value="5">周六</option>
+                  <option value="6" selected>周日</option>
+                </select>
+                <input type="time" id="weekly-new-time" value="18:00" step="60">
+                <button id="weekly-time-add" class="btn">添加</button>
+              </div>
             </div>
           </details>
 
-          <details class="set-item" id="acc-quiet">
-            <summary class="set-head">
-              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-clock"/></svg></i>
-                <span class="set-txt"><b>免打扰时段</b></span>
-              </span>
-              <span class="set-sum" id="sum-quiet">读取中…</span>
-              <span class="set-end">
-                <label class="toggle"><input type="checkbox" id="quiet-toggle"><i></i></label>
-              </span>
-            </summary>
-            <div class="set-body">
-              <div class="row3">
-                <input type="time" id="quiet-start" value="23:00">
-                <input type="time" id="quiet-end" value="08:00">
-                <button id="btn-quiet-save" class="btn">保存时段</button>
-              </div>
-              <div class="hint">时段内所有推送顺延（可跨零点）；未完成/体力溢出等条件会自然重现，明早自动补推。</div>
-            </div>
-          </details>
-        </div><!-- /rule-list -->
+          </div><!-- /rule-list -->
       </div><!-- /card__body -->
     </section>
 
-    <!-- C 卡：今日巡检动态（时间轴，跨满两行，卡体内滚动） -->
-    <section class="card card--timeline sch-feed">
-      <div class="card-head card__header">
-        <h2><svg class="ico"><use href="#i-list"/></svg> 今日巡检动态
-          <span class="q" data-tip="每日巡检写入的历史记录（最近 7 天）：节点绿 = 全部完成、琥珀 = 有未完成、灰 = 无记录"></span>
-        </h2>
-        <span class="spacer"></span>
-        <button type="button" class="btn sm" id="btn-log-refresh">刷新</button>
-      </div>
-      <div class="card__body" id="run-log"><div class="emptybox">读取中…</div></div>
-    </section>
+  </section>
   </section>
 
   <!-- ======================= 底部日志控制台 ======================= -->
@@ -824,6 +819,12 @@
     </summary>
     <div class="console-body" id="console-body"><span class="console-empty">展开后加载…</span></div>
   </details>
+  <!-- 诊断包导出结果行（块A 2026-11-24）：默认隐藏，导出成功后显示真实落点 -->
+  <div class="diag-result" id="diag-result-row" hidden>
+    <span class="diag-result-label">诊断包位置</span>
+    <input type="text" id="diag-result-path" readonly title="诊断包实际保存的完整路径，可选中复制">
+    <button type="button" class="mini" id="btn-diag-open-folder" title="在资源管理器中打开并选中诊断包">打开所在文件夹</button>
+  </div>
 </div>
 
 <!-- 添加时间点：先确认，框内可 ▲▼ 微调。
@@ -867,11 +868,6 @@
           <div class="upd-dl-prog" id="upd-dl-prog" hidden>
             <div class="upd-dl-bar"><i id="upd-dl-fill"></i></div>
             <div class="upd-dl-txt" id="upd-dl-txt"></div>
-          </div>
-          <div class="upd-dl-done" id="upd-dl-done" hidden>
-            <span class="upd-dl-ok">✓ 下载并校验完成</span>
-            <button type="button" class="btn primary" id="upd-dl-open">立即安装</button>
-            <div class="upd-dl-tip">安装程序将打开，按提示完成即可，数据不受影响</div>
           </div>
         </div>
       </div>
@@ -949,15 +945,18 @@
           <span class="spacer"></span>
           <button type="button" class="modal-x" id="dailies-modal-close" title="关闭">✕</button>
         </div>
-        <div class="df-row"><span class="df-label">名称*</span>
-          <input type="text" id="df-name" maxlength="20" placeholder="如：死亡搁浅2 日常"></div>
+        <div class="df-row"><span class="df-label">名称</span>
+          <input type="text" id="df-name" maxlength="20"></div>
         <div class="df-row"><span class="df-label">模式</span>
           <div class="seg-mini" id="df-mode">
             <button type="button" data-mode="merged" class="on">随巡检推送</button>
             <button type="button" data-mode="standalone">独立时刻</button>
           </div></div>
-        <div class="df-row" id="df-time-row"><span class="df-label">提醒时刻</span>
-          <input type="time" id="df-time" value="20:00" step="60"></div>
+        <div class="df-row df-row--top" id="df-time-row"><span class="df-label">提醒时刻</span>
+          <div class="df-times" id="df-times">
+            <div class="df-time-line"><input type="time" class="df-time-input" id="df-time" value="20:00" step="60"><button type="button" class="mini df-time-del" title="删除这个时刻">×</button></div>
+          </div>
+          <button type="button" class="mini df-time-add" id="df-time-add" title="最多 5 个提醒时刻">＋</button></div>
         <div class="df-row"><span class="df-label" data-tip="勾掉的「今日」到这个时刻自动重开">重置时刻</span>
           <input type="time" id="df-reset" value="04:00" step="60"></div>
         <div class="df-row"><span class="df-label" data-tip="只在勾选的星期提醒；手动打卡不受限，任何一天都能打">重复</span>
@@ -984,6 +983,22 @@
         <div class="row3">
           <button type="button" class="btn" id="df-cancel">取消</button>
           <button type="button" class="btn" id="df-save">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-mask" id="sync-order-modal" hidden>
+      <div class="modal modal--sync-order">
+        <div class="modal-head">
+          <b>同步卡片顺序</b>
+          <span class="spacer"></span>
+          <button type="button" class="modal-x" id="sync-order-x" title="关闭">✕</button>
+        </div>
+        <div class="hint">把日常概览的顺序也用到实时体力吗？</div>
+        <div class="row3">
+          <button type="button" class="btn" id="sync-order-cancel">取消</button>
+          <button type="button" class="btn" id="sync-order-no">不同步</button>
+          <button type="button" class="btn" id="sync-order-yes">同步</button>
         </div>
       </div>
     </div>

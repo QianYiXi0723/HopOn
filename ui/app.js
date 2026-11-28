@@ -23,9 +23,9 @@ function switchTab(name){
   });
 
   if (name === 'query') loadQuery();
-  if (name === 'schedule') { loadSchedule(); startSchedPoll(); loadThresholds(); loadAutostart(); loadAlwaysNotify(); loadQuiet(); loadRunLog(); } else { stopSchedPoll(); }
+  if (name === 'schedule') { loadSchedule(); startSchedPoll(); loadThresholds(); loadAutostart(); loadAlwaysNotify(); loadQuiet(); loadMobile(); } else { stopSchedPoll(); }
   /* 账号与通知已合并为一页：通知的三路加载并入 account 分支 */
-  if (name === 'account') { loadDevice(); loadAccounts(); refreshNotice(); loadPush(); loadPushPreview(); loadPushRecent(); }
+  if (name === 'account') { loadDevice(); loadAccounts(); refreshNotice(); loadPush(); }
   if (name === 'history') { loadHistory(); loadLive(false); startHistoryPoll(); loadActivities(); }
   else { stopHistoryPoll(); }
 }
@@ -85,12 +85,22 @@ function toast(text, isErr){
    轰炸——朋友机 .5→.6 手动装 Setup 实测），改为页面顶部**常驻横幅**：
    失联即显示「重连中…」，恢复自动消失。引擎空窗（安装 1-3 分钟/退出
    收尸/启动窗口）横幅持续表达状态不刷屏；真故障（引擎死 20 秒+）文案
-   升级为红色。黑屏期（rl-updating 在位）黑幕已表达状态，横幅不显示。
-   toastConn 保留同名入口（调用站点不变），行为=驱动横幅。 */
+   升级为红色。
+   2026-11-23 重做（状态单源）：黑幕期静默闸改用 `_updStage`（后端
+   GET /api/update/download 的 stage 驱动，安装发起后本地置 installing），
+   不再读 localStorage rl-updating——业界无跨进程 UI 标记。 */
 const _BOOT_AT = Date.now();
 const _BOOT_GRACE_MS = 15000;
 const _CONN_FAIL_MS = 20000;       // 连续失联超此时长才判真故障（文案升级）
 let _connFailSince = 0;            // 首次失联时刻；0=当前连接正常
+let _updStage = 'idle';            // 后端更新阶段（单源静默闸）；安装中='installing'
+
+/* 更新进行中（含安装空窗）：这些阶段引擎会失联，横幅不该表达为故障 */
+function _updInFlight(){
+  return _updStage === 'downloading' || _updStage === 'verify'
+      || _updStage === 'staging' || _updStage === 'staged'
+      || _updStage === 'done' || _updStage === 'installing';
+}
 
 function _connBanner(text, isErr) {
   let box = document.getElementById('conn-banner');
@@ -106,7 +116,7 @@ function _connBanner(text, isErr) {
 }
 
 function toastConn(text){
-  if (localStorage.getItem('rl-updating')) return;
+  if (_updInFlight()) return;      // 更新期静默：黑幕/进度条已表达状态
   const now = Date.now();
   if (!_connFailSince) { _connFailSince = now; return; }   // 首次失联：静默记时
   if (now - _BOOT_AT >= _BOOT_GRACE_MS
@@ -130,7 +140,7 @@ function _connFailMark(){
   }
 }
 setInterval(function(){
-  if (localStorage.getItem('rl-updating')) { _connBanner(''); return; }  // 黑幕期：清横幅
+  if (_updInFlight()) { _connBanner(''); return; }       // 更新期：清横幅不表达
   fetch('/api/env', { cache: 'no-store' }).then(function(r){
     return r.json();
   }).then(function(d){
@@ -785,12 +795,18 @@ function updInstallProgress(){
   const fill = document.getElementById('inst-fill');
   const txt = document.getElementById('inst-stage');
   if (!fill || !txt) return;
+  /* 2026-11-23 逐行审修（BUG G）：原来 20 秒就提示「请检查是否已启动」，
+     但 Updater 现在有 5 轮启动重试（最坏 ~50s）＋覆盖耗时，总时长可达
+     90 秒——过早暗示失败会误导用户去手动开第二个实例（触发单实例互斥，
+     反而更糟）。阶段表拉长到 90 秒，且措辞保持"正在"语义不催用户。 */
   const stages = [
-    [0,   10, '连接安装器…'],
-    [1.5, 25, '关闭运行中的应用…'],
-    [3,   35, '复制新版本文件（预计 10 秒左右）…'],
-    [11,  88, '重启应用…'],
-    [14,  96, '即将完成…'],
+    [0,   8,  '连接安装器…'],
+    [1.5, 20, '关闭运行中的应用…'],
+    [3,   34, '复制新版本文件（预计 10 秒左右）…'],
+    [14,  62, '重启应用…'],
+    [25,  78, '等待应用就绪…'],
+    [45,  88, '仍在启动中（网络盘或安全软件可能拖慢）…'],
+    [70,  93, '马上就好…'],
   ];
   const t0 = Date.now();
   const tick = function(){
@@ -799,26 +815,27 @@ function updInstallProgress(){
     for (const s of stages) { if (el < s[0]) { pct = s[1]; msg = s[2]; break; } }
     fill.style.width = pct + '%';
     txt.textContent = '预计进度 ' + pct + '% · ' + msg;
-    if (el < 20) setTimeout(tick, 300);
-    else txt.textContent = '即将完成…（超过 20 秒仍未重启请检查应用是否已启动）';
+    if (el < 90) setTimeout(tick, 300);
+    else txt.textContent = '即将完成…（超过 90 秒仍在启动，可稍候或在任务栏查看）';
   };
   tick();
 }
 
-/* 更新结果确认（2026-11-15）：一键安装留下的 rl-updating 标记，重启后
-   对比版本——成功 toast「已更新」，失败（版本没变）提示重试，均清标记 */
+/* 更新结果确认（2026-11-23 重做：状态单源在后端）：
+   不再读前端 localStorage 标记，改为 GET /api/update/result 消费后端一次性
+   结果（后端 take_update_result 读后即清）。幂等语义保留——拿不到结果
+   （引擎未就绪）不报错，下次页面加载再试（原 BUG A 教训）。
+   后端无 result 时 present=false，本 IIFE 静默返回（绝大多数启动）。 */
 (function(){
-  const pending = localStorage.getItem('rl-updating');
-  if (!pending) return;
-  localStorage.removeItem('rl-updating');
-  fetch('/api/update').then(function(r){ return r.json(); }).catch(function(){ return null; }).then(function(d){
-    const cur = d && d.current ? d.current : '';
-    if (cur && cur === pending) {
-      toast('✓ 已成功更新到 v' + cur + '，欢迎回来');
-    } else if (cur && cur !== pending) {
-      toast('更新未完成（当前仍是 v' + cur + '）——可重新检查更新后安装，或到下载页手动安装', true);
+  fetch('/api/update/result').then(function(r){ return r.json(); }).then(function(d){
+    if (!d || !d.ok || !d.present || !d.result) return;   // 无结果：静默
+    const result = d.result;
+    if (result.ok) {
+      toast('✓ 已成功更新到 v' + (result.version || d.current) + '，欢迎回来');
+    } else {
+      toast('更新未完成（当前仍是 v' + (d.current || '') + '）——可重新检查更新后安装，或到下载页手动安装', true);
     }
-  });
+  }).catch(function(){ /* 引擎未就绪：后端 result 保留，下次页面加载重判 */ });
 })();
 
 /* 发现新版本弹窗（2026-11-15 双渠道版）：公告+下载途径选择。
@@ -844,14 +861,15 @@ function openUpdateModal(d){
   const box = document.getElementById('upd-notes');
   box.textContent = body || '（本次更新暂无说明）';
   box.hidden = !body;
-  // 只显示安装包（一键安装装的就是 Setup.exe；zip 与流程无关不展示）
+  // 只显示 zip 更新包（2026-11-22 staged 改造：一键安装装的就是 zip，
+  // HopOnUpdater 只解 zip；Setup.exe 仅首装/手动装用，不在此展示）
   const pkgs = (d.assets || []).filter(function(a){
-    return /\.exe$/i.test(String(a.name || ''));
+    return /\.zip$/i.test(String(a.name || ''));
   }).map(function(a){
     return String(a.name || '') + ' ' + ((a.size || 0) / 1048576).toFixed(1) + 'MB';
   });
   document.getElementById('upd-pkg').textContent =
-    pkgs.length ? ('安装包 ' + pkgs.join('　·　')) : '';
+    pkgs.length ? ('更新包 ' + pkgs.join('　·　')) : '';
   document.getElementById('update-modal').hidden = false;
 }
 function closeUpdateModal(){
@@ -859,16 +877,12 @@ function closeUpdateModal(){
   updDlReset();   // 关弹窗停轮询（下载任务在后端继续跑也不刷 UI）
 }
 
-/* 站内下载+一键安装按钮绑定（addEventListener 纪律；元素在全局弹窗区） */
+/* 站内下载+一键安装按钮绑定（addEventListener 纪律；元素在全局弹窗区）。
+   2026-11-23 重做：删掉历史残留的 upd-dl-open（死 DOM，从未显示过）。
+   一键更新只有主按钮 upd-dl-btn「下载并安装更新」一个入口。 */
 (function(){
   const btn = document.getElementById('upd-dl-btn');
-  const open = document.getElementById('upd-dl-open');
   if (btn) btn.addEventListener('click', updDlStart);
-  if (open) open.addEventListener('click', function(){
-    fetch('/api/update/open-folder').then(function(r){ return r.json(); }).then(function(d){
-      if (d && !d.ok) toast(d.error || '打开失败', true);
-    }).catch(function(){ toastConn('无法连接本地服务'); });
-  });
 })();
 
 /* 站内下载（2026-11-15）：引擎代理下载+SHA-256 校验+引导安装。
@@ -876,14 +890,15 @@ function closeUpdateModal(){
    通道顺序在后端 _asset_urls。三态 UI：按钮→进度→完成。
    不自动安装：装/换血是 #20 后续能力，v1 只保证「包到本地且校验通过」 */
 let _updDlTimer = null;
+let _updDonePolls = 0;   // done 态连续轮询计数（15s 兜底见 updDlPoll）
 function updDlReset(){
   if (_updDlTimer) { clearTimeout(_updDlTimer); _updDlTimer = null; }
+  _updDonePolls = 0;
   const btn = document.getElementById('upd-dl-btn');
   btn.hidden = false;
   btn.disabled = false;
   btn.textContent = '下载并安装更新';
   document.getElementById('upd-dl-prog').hidden = true;
-  document.getElementById('upd-dl-done').hidden = true;
 }
 function updDlPick(){
   const d = window.__updateInfo || {};
@@ -898,19 +913,20 @@ function updDlPick(){
 function updDlStart(){
   const pick = updDlPick();
   updDlReset();
-  localStorage.setItem('rl-updating', pick.version);
+  _updStage = 'downloading';   // 单源静默闸：本地先置，后端 poll 随后校准
   const btn = document.getElementById('upd-dl-btn');
   btn.disabled = true;
   btn.textContent = '准备下载…';
   document.getElementById('upd-dl-prog').hidden = false;
   postJSON('/api/update/download', pick).then(function(d){
     if (!d || !d.ok) {
+      _updStage = 'idle';      // 发起失败：后端不会推进，静默闸自然解除
       updDlReset();
       toast((d && d.message) || '下载发起失败', true);
       return;
     }
     updDlPoll();
-  }).catch(function(){ updDlReset(); toast('无法连接本地服务', true); });
+  }).catch(function(){ _updStage = 'idle'; updDlReset(); toast('无法连接本地服务', true); });
 }
 /* done→自动接安装（单按钮贯穿全流程）；error→按钮复位+toast */
 function updDlAutoInstall(){
@@ -924,14 +940,21 @@ function updDlAutoInstall(){
   let installTries = 0;
   const postInstall = function(){
     installTries++;
-    fetch('/api/update/install').then(function(r){ return r.json(); }).then(function(d){
+    /* 2026-11-23 致命根因（朋友机诊断包实锤）：fetch 默认 GET！此处漏了
+       method:'POST'，导致点「立即安装」时前端一直在发 GET /api/update/install
+       → 引擎 404 → 走失败分支弹 toast。POST 从未到达，所有安装逻辑
+       （staged 替换/Updater/自动重启）全都不会执行。 */
+    fetch('/api/update/install', { method: 'POST' }).then(function(r){ return r.json(); }).then(function(d){
       if (d && !d.ok) {
-        localStorage.removeItem('rl-updating');
+        /* 单源：install 失败不清本地闸——后端权威文件承载结果，重启后
+           /api/update/result 显示。多数失败场景包还在（可续 apply）。 */
+        _updStage = 'idle';
         document.getElementById('installing-mask').hidden = true;
         toast(d.error || '安装发起失败', true);
         updDlReset();
         return;
       }
+      _updStage = 'installing';      // 单源：引擎即将自杀，本地置安装中闸
       document.getElementById('installing-mask').hidden = false;
       document.getElementById('inst-ver').textContent = 'v' + (window.__updateInfo ? window.__updateInfo.latest : '');
       updInstallProgress();   // 黑暗期时间基进度+阶段文案（业界惯例）
@@ -941,11 +964,18 @@ function updDlAutoInstall(){
         // 超时兜底必须在失败路径同样生效（2026-11-20 修复）：tries 判定放
         // fetch 之前——引擎装完没被拉起时 fetch 永远走 catch，判定留在
         // then 里黑幕会挂到天荒地老。约 90 秒（1.5s × 60）给手动启动指引。
+        /* 2026-11-23 用户裁决「谁更新完还要手动重启」——超时文案已改为
+           不把责任推给用户。真正的兜底在壳侧：旧壳退出→Updater 覆盖→
+           StartShell 拉起新壳（5 轮重试 + 连续 5 秒存活确认）。
+           这里只负责在**引擎先回来**的罕见路径上刷新页面。 */
         if (tries > 60) {
-          localStorage.removeItem('rl-updating');
+          /* 单源：清本地安装闸（页面即将销毁），但后端权威文件的 result
+             由 Updater 写入，重启后 /api/update/result 正确显示——不靠
+             前端标记（原 BUG D 的教训是"别在前端清后端事实"，现已无前端事实）。 */
+          _updStage = 'idle';
           document.getElementById('installing-mask').hidden = true;
           updDlReset();
-          toast('等待重启超时——安装已完成，请手动启动 HopOn，或到「打开文件夹」手动安装', true);
+          toast('更新已完成，应用正在启动中——稍候会自动打开', true);
           return;
         }
         fetch('/api/update/download').then(function(){
@@ -965,9 +995,9 @@ function updDlAutoInstall(){
 function updDlPoll(){
   fetch('/api/update/download').then(function(r){ return r.json(); }).then(function(d){
     const st = d.stage || 'idle';
+    _updStage = st;                    // 单源：后端 stage 驱动静默闸
     const fill = document.getElementById('upd-dl-fill');
     const txt = document.getElementById('upd-dl-txt');
-    const btn = document.getElementById('upd-dl-btn');
     if (st === 'downloading') {
       const pct = d.total ? Math.min(100, Math.round(d.bytes / d.total * 100)) : 0;
       fill.style.width = pct + '%';
@@ -978,17 +1008,29 @@ function updDlPoll(){
       fill.style.width = '100%';
       txt.textContent = d.message || '校验 SHA-256…';
       _updDlTimer = setTimeout(updDlPoll, 500);
-    } else if (st === 'done' && d.sha_ok) {
-      // 校验通过→直接接静默安装（2026-11-20 ④⑤修复重启此链路）：
-      // 单按钮贯穿全流程「下载并安装更新」→黑幕→自动重启， updDlAutoInstall
-      // 此前是孤儿函数无调用者（11-16 退化为打开文件夹后遗留）。
+    } else if (st === 'staging') {
+      // 运行期解压准备：引擎校验通过后解压到暂存区，安装期只剩纯覆盖
+      fill.style.width = '100%';
+      txt.textContent = d.message || '解压准备更新…';
+      _updDlTimer = setTimeout(updDlPoll, 500);
+    } else if (st === 'staged' && d.sha_ok) {
+      // 暂存就绪→接静默安装；停轮询链防二次 install
+      if (_updDlTimer) { clearTimeout(_updDlTimer); _updDlTimer = null; }
       updDlAutoInstall();
+    } else if (st === 'done' && d.sha_ok) {
+      // done 等 staged；引擎重启后 staged 失效降级 done 的 15s 兜底转安装
+      if (++_updDonePolls > 30) { updDlAutoInstall(); return; }
+      _updDlTimer = setTimeout(updDlPoll, 500);
     } else if (st === 'error') {
-      localStorage.removeItem('rl-updating');
+      /* 单源：error 时清本地 stage 闸（后端状态已是事实源，前端不再维护
+         跨进程标记）。失败结果由后端权威文件承载，重启后取 result 显示。 */
+      _updStage = 'idle';
       document.getElementById('installing-mask').hidden = true;
       updDlReset();
       toast(d.message || '下载失败', true);
     } else {
+      // idle：复位停轮询（避免无限空转）
+      if (st === 'idle') { _updStage = 'idle'; updDlReset(); return; }
       _updDlTimer = setTimeout(updDlPoll, 800);
     }
   }).catch(function(){ _updDlTimer = setTimeout(updDlPoll, 1200); });
@@ -1310,8 +1352,11 @@ function selectChannel(name){
   document.querySelectorAll('.ch-item').forEach(function(el){
     el.classList.toggle('on', el.dataset.ch === name);
   });
-  document.getElementById('ed-serverchan').hidden = name !== 'serverchan';
-  document.getElementById('ed-qmsg').hidden = name !== 'qmsg';
+  /* ≥1000px（最大化窗口）两渠道并排显示，切换不生效也不该藏任何一个
+     （优化清单 #14）；<1000px 保持原有切换行为 */
+  const sideBySide = window.matchMedia('(min-width:1000px)').matches;
+  document.getElementById('ed-serverchan').hidden = !sideBySide && name !== 'serverchan';
+  document.getElementById('ed-qmsg').hidden = !sideBySide && name !== 'qmsg';
   // 标题固定为「通知绑定」（2026-11-06 用户要求）：当前渠道名由上方分段控件
   // 高亮显示，标题跟随渠道改名属于重复信息，也让卡片标题位置不断跳动。
   document.getElementById('ed-title').innerHTML =
@@ -1322,75 +1367,6 @@ function selectChannel(name){
 document.querySelectorAll('.ch-item').forEach(function(el){
   el.addEventListener('click', function(){ selectChannel(this.dataset.ch); });
 });
-
-/* 最近推送记录：读 data/push_history.json（notifier 每次真实发送——成功/失败——
-   都落一条结构化记录）。不再解析纯文本日志：console 与 daemon 的日志分家
-   （desktop.log / dailycheck.log），按文件筛正则永远可能漏。 */
-const PUSH_LABELS = { serverchan: 'Server酱', qmsg: 'Qmsg 酱', bark: 'Bark' };
-
-/* 判断哪些格子的内容真的被裁掉了：只有它们才显示展开箭头。
-   注意正文用 -webkit-line-clamp 折叠，被裁的是正文元素自身，
-   父级 .pv-item 的 scrollHeight 不一定溢出，所以三个来源都要看。 */
-function markTruncatedPush(box){
-  Array.prototype.forEach.call(box.querySelectorAll('.pv-item'), function(el){
-    const b = el.querySelector('.pv-body');
-    const m = el.querySelector('.pv-meta');
-    const cut = (b && b.scrollHeight > b.clientHeight + 1) ||
-                (m && m.scrollWidth > m.clientWidth + 1) ||
-                (el.scrollHeight > el.clientHeight + 1);
-    if (cut) el.classList.add('has-more');
-  });
-}
-
-function loadPushRecent(){
-  const box = document.getElementById('pv-recent');
-  if (!box) return;
-  fetch('/api/push_history').then(function(r){ return r.json(); })
-    .then(function(d){
-      const items = (d && d.items) || [];
-      if (!d || d.ok === false || !items.length) {
-        box.innerHTML = '<div class="pv-empty">暂无数据。</div>';
-        return;
-      }
-      box.innerHTML = items.map(function(it){
-        const ch = PUSH_LABELS[it.channel] || it.channel || '未知渠道';
-        const ok = !!it.ok;
-        // 主内容显示推送标题+正文预览（老记录两者皆无，回退 message）。
-        // 失败行把错误原因带上：有 title 用「标题（原因）」，没有就直接给原因。
-        const text = ok ? (it.title || it.message || '推送成功')
-                        : (it.title ? it.title + '（' + (it.message || '未知原因') + '）'
-                                    : (it.message || '推送失败'));
-        const bodyLine = String(it.body || '').replace(/\s+$/, '');
-        return '<div class="pv-item">' +
-          '<div class="pv-meta"><span class="' + (ok ? 'i-ok' : 'i-no') + '">' +
-            (ok ? '✓' : '✗') + '</span> ' +
-            escHtml(String(it.ts || '').replace(/^\d{4}-/, '')) + ' · ' +
-            escHtml(ch) + ' · ' + escHtml(text) + '</div>' +
-          (bodyLine ? '<div class="pv-body">' + escHtml(bodyLine) + '</div>' : '') +
-          '<button type="button" class="pv-toggle" aria-expanded="false" title="展开全文">' +
-            '<svg class="ico pv-chev"><use href="#i-chev"/></svg></button>' +
-          '</div>';
-      }).join('');
-      // 折叠高度固定，只有真被裁掉的条目才给展开箭头（最多 8 条，量一次即可）
-      requestAnimationFrame(function(){ markTruncatedPush(box); });
-    })
-    .catch(function(){ box.innerHTML = '<div class="pv-empty">读取推送历史失败，请稍后重试。</div>'; });
-}
-
-/* 展开/收起：点格子右上角箭头切换；内容没被裁的条目不会出现箭头 */
-(function bindPushToggle(){
-  const box = document.getElementById('pv-recent');
-  if (!box) return;
-  box.addEventListener('click', function(e){
-    const btn = e.target.closest ? e.target.closest('.pv-toggle') : null;
-    if (!btn) return;
-    const item = btn.closest('.pv-item');
-    if (!item) return;
-    const open = item.classList.toggle('open');
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    btn.title = open ? '收起' : '展开全文';
-  });
-})();
 
 function collectPush(){
   const out = {};
@@ -1413,8 +1389,9 @@ async function savePush(){
     const d = await postJSON('/api/push', collectPush());
     if (!d.ok) { toast(d.message || '保存失败', true); return; }
     renderPush(d);
-    loadPushPreview();   // 徽章随保存刷新（2026-11-18：旧读法保存后停留在旧通道列表）
-    document.getElementById('test-result').hidden = true;
+    /* 推送预览卡已随记录卡合并删除，徽章 loadPushPreview 一并退役 */
+    const tr = document.getElementById('test-result');
+    if (tr) tr.hidden = true;
     toast(d.message || '保存成功');
   } catch (e) {
     toast('保存失败：' + e, true);
@@ -1576,41 +1553,12 @@ function rlRenderHeld(){
   }
   return Date.now() < rlDropGraceUntil;
 }
+/* 守护进程：设置页 flat 单行只留开关（2026-11-28 用户拍板），
+   状态数字（下次/最近/运行/参与/活跃）与其心跳渲染整套移除。 */
 function renderDaemon(st){
-  const dot = document.getElementById('d-dot');
-  const badge = document.getElementById('d-state');
   const running = !!st.running;
-  /* 心跳点两态：绿点呼吸 = 运行，灰点静止 = 停止（底色交给 .dot/.dot.on，不再写内联） */
-  dot.className = 'dot' + (running ? ' on' : '');
-  badge.textContent = running ? '运行中' : '已停止';
-  badge.className = 'badge' + (running ? '' : ' err');
-
-  hbState.running = running;
-  hbState.startedAtRaw = String(st.started_at || '');
-  hbState.startedAt = parseStamp(hbState.startedAtRaw);
-  hbState.times = Array.isArray(st.check_times) ? st.check_times.slice() : [];
-
-  /* PID 从行内撤下（对用户无意义），悬浮「运行中」徽章可看——排障入口保留 */
-  badge.title = st.pid ? 'PID ' + st.pid : '';
-  const heart = document.getElementById('d-heart');
-  if (heart) {
-    heart.textContent = (st.heartbeat_age != null)
-      ? Math.round(st.heartbeat_age) + ' 秒前' : '-';
-  }
-
-  const last = st.last_run || {};
-  document.getElementById('d-last').textContent =
-    last.at ? (last.exit === 0 ? '成功' : '退出码 ' + last.exit) + ' · ' + shortStamp(last.at)
-            : '还没跑过';
-  /* 拨杆开关（2026-11-12 用户裁决：启动/停止合一）跟随真实运行态；
-     操作进行中由 daemonBusy 守卫，不让 3s 轮询把拨杆翻走 */
   const dt = document.getElementById('daemon-toggle');
-  if (dt && !daemonBusy) dt.checked = running;
-
-  /* 心跳显示统一入口：按状态起/停 timer，并立即刷新一次
-     （从暂停恢复为运行时马上出数，不等下一个 30 秒 tick） */
-  if (running) startHeartbeat(); else stopHeartbeat();
-  tickHeartbeat();
+  if (dt && !daemonBusy) dt.checked = running;   // 操作中由 daemonBusy 守卫，防轮询翻杆
 }
 
 function shortStamp(text){
@@ -1637,6 +1585,25 @@ function renderSchedule(d, force){
         '<button title="删除" data-remove="' + t + '">×</button></span>';
     }).join('');
   }
+  /* 周常统一提醒（#2 2026-11-27）：开关状态 + 独立时刻列表 */
+  const wToggle = document.getElementById('weekly-toggle');
+  const wSum = document.getElementById('sum-weekly');
+  const wTimes = d.weekly_reminder_times || [];
+  if (wToggle) wToggle.checked = !!d.weekly_reminder_enabled;
+  if (wSum) wSum.textContent = d.weekly_reminder_enabled ? '已开启' : '已关闭';
+  const wBox = document.getElementById('weekly-times');
+  if (wBox) {
+    wBox.innerHTML = wTimes.length
+      ? wTimes.map(function(slot){
+          const parts = String(slot).split('|');
+          const wd = Number(parts[0]), hm = parts[1] || '';
+          const label = WD_LABELS[wd] || '周?';
+          return '<span class="chip">' +
+            '<span class="chip-time" data-weekly-slot="' + slot + '">' + label + ' ' + hm + '</span>' +
+            '<button title="删除" data-weekly-remove="' + slot + '">×</button></span>';
+        }).join('')
+      : '<span class="chip empty">未设置提醒时刻</span>';
+  }
   /* cron-job.org「next runs」范式：今天还剩哪几轮由服务端算好带来
      （today_next，服务器时钟口径）；字段缺失（后端未换血）时静默隐藏 */
   const tn = document.getElementById('today-next');
@@ -1653,23 +1620,6 @@ function renderSchedule(d, force){
   }
   renderRuler(times);
   document.getElementById('d-count').textContent = times.length + ' 个';
-  /* 「下次巡查」2026-11-16 起只由 renderNextRun（心跳驱动）写 #d-next，
-     这里不再重复写——双写者会在 3s 轮询下互相覆盖造成闪烁 */
-
-  // 参与检查的账号：只给数量，完整清单走 title（来自后端，不写死）
-  const gamesBox = document.getElementById('d-games');
-  if (gamesBox) {
-    const infos = d.accounts_info || [];
-    if (!infos.length) {
-      gamesBox.textContent = '无';
-      gamesBox.title = 'config.json 里 accounts 的 enabled 全为 false';
-    } else {
-      gamesBox.textContent = infos.length + ' 个';
-      gamesBox.title = infos.map(function(it){
-        return (it.name || it.id) + (it.nickname ? '（' + it.nickname + '）' : '');
-      }).join('\n');
-    }
-  }
 
   renderCatchUp(d);
   renderDaemon(d.daemon || {});
@@ -1987,8 +1937,6 @@ function loadSchedule(){
     .then(renderSchedule)
     .catch(function(){
       /* 持续失败给真状态（3 秒轮询自愈成功后由 renderSchedule 正常回写，不 toast 防刷屏） */
-      const st = document.getElementById('d-state');
-      if (st) { st.textContent = '连接失败'; st.className = 'badge err'; }
       const tn = document.getElementById('today-next');
       if (tn) tn.hidden = true;
     });
@@ -2027,7 +1975,7 @@ function renderAutostart(d){
       hint.textContent = (d && d.message) || '仅支持 Windows';
     } else if (d.stale) {
       hint.hidden = false;
-      hint.innerHTML = '注册表路径已失效：把开关关掉再打开一次即可刷新。';
+      hint.innerHTML = '注册表路径已失效，关闭开关后重新开启即可刷新。';
     } else {
       /* 正常态无增量信息（副标题已说明），不再占一行 */
       hint.hidden = true;
@@ -2202,9 +2150,10 @@ function setDays(days){
 function renderDailiesList(){
   const box = document.getElementById('dailies-list');
   if (!box) return;
-  const items = dlState.items || [];
+  const items = orderGames(dlState.items || [], 'rl-order-dailies');
   if (!items.length) {
     box.innerHTML = '<div class="hint">还没有手动打卡项——点下方「＋ 新增提醒」添加第一个。</div>';
+    if (_dailiesSort) { try { _dailiesSort.destroy(); } catch (e) {} _dailiesSort = null; }
   } else {
     box.innerHTML = items.map(function(it){
       const enabled = it.enabled !== false;
@@ -2214,7 +2163,8 @@ function renderDailiesList(){
         ? (freqTxt(it.days) + ' · 独立 ' + (it.time || '--:--'))
         : (freqTxt(it.days) + ' · 随巡检推送');
       /* 行首勾选框 = 启用/停用（管理面职责）；今日完成去概览卡/托盘勾 */
-      return '<div class="dl-row' + (!enabled ? ' is-off' : '') + '">' +
+      return '<div class="dl-row' + (!enabled ? ' is-off' : '') + '" data-sort-id="' + escHtml(it.id) + '">' +
+        '<span class="drag-handle" title="拖动排序">⠿</span>' +
         '<input type="checkbox" class="dl-enable" data-id="' + escHtml(it.id) + '"' +
         (enabled ? ' checked' : '') +
         ' title="启用/停用（停用后不提醒不推送，配置保留）">' +
@@ -2229,47 +2179,48 @@ function renderDailiesList(){
   const doneN = items.filter(function(i){ return i.done_today; }).length;
   setSum('dailies', items.length
     ? (items.length + ' 项 · 今日 ' + doneN + '/' + items.length) : '0 项', '自定义提醒');
+  if (_dailiesSort) { try { _dailiesSort.destroy(); } catch (e) {} _dailiesSort = null; }
+  if (items.length) {
+    _dailiesSort = makeSortable(box, {
+      items: function(){
+        return Array.prototype.slice.call(box.querySelectorAll('[data-sort-id]'))
+          .map(function(el){ return { id: el.getAttribute('data-sort-id'), el: el }; });
+      },
+      mode: 'shift', handle: '.drag-handle',
+      onCommit: function(ids){ saveOrder('rl-order-dailies', ids); }
+    });
+  }
+}
+var _dailiesSort = null;
+
+/* 自定义提醒卡模板（合并网格用）：与游戏卡同骨架，额外带 data-kind/dual id */
+function dailyCardHtml(it){
+  const done = !!it.done_today;
+  const first = (it.name || '?').trim().charAt(0) || '?';
+  const modeTxt = it.mode === 'standalone'
+    ? (freqTxt(it.days) + ' · 独立 ' + (it.time || '--:--'))
+    : (freqTxt(it.days) + ' · 随巡检推送');
+  return '<div class="card gcard dl-gcard' + (done ? ' is-done' : '') +
+      '" style="--gc:var(--brand)" data-id="' + escHtml(it.id) +
+      '" data-sort-id="' + escHtml(it.id) + '" data-kind="daily"' +
+      '" title="点击勾掉/恢复今日打卡">' +
+    '<div class="gcard-head">' +
+      '<span class="gcard-ico ph">' + escHtml(first) + '</span>' +
+      '<div class="gcard-name"><b>' + escHtml(it.name) + '</b></div>' +
+      '<div class="gcard-streak"><b class="value">' + Number(it.streak || 0) +
+      '</b><small>连续天数</small></div>' +
+    '</div>' +
+    '<div class="gcard-daily"><span class="dim">' + escHtml(modeTxt) + '</span>' +
+      '<button type="button" class="dl-toggle' + (done ? ' done' : '') +
+      '" data-id="' + escHtml(it.id) + '" title="点击勾掉/恢复今日">' +
+      (done ? '✓ 已打卡' : '打卡') + '</button>' +
+    '</div>' +
+    '</div>';
 }
 
+/* 自定义提醒数据到手后触发合并网格重绘（原 #manual-group 容器已并入 #h-stats） */
 function renderManualGroup(){
-  const box = document.getElementById('manual-group');
-  if (!box) return;
-  const items = dlState.items || [];
-  /* 非计划日（周计划没勾今天）的项不进概览卡（2026-11-13 用户裁决：
-     还没到星期四就不显示）；planned_today 由后端按逐项 reset 时刻算好 */
-  const shown = items.filter(function(it){ return it.planned_today !== false; });
-  if (!shown.length) { box.hidden = true; box.innerHTML = ''; return; }
-  box.hidden = false;
-  box.innerHTML = '<div class="gcards">' + shown.map(function(it){
-    const done = !!it.done_today;
-    const first = (it.name || '?').trim().charAt(0) || '?';
-    const modeTxt = it.mode === 'standalone'
-      ? (freqTxt(it.days) + ' · 独立 ' + (it.time || '--:--'))
-      : (freqTxt(it.days) + ' · 随巡检推送');
-    const tip = '点击勾掉/恢复今日 ｜ 推送效果：' + (it.push_text || '') +
-      /* 第二行（2026-11-18 用户要求）：广告托盘已有的勾卡能力——
-         措辞按通行文案惯例带位置锚定（俗称+右下角），小白不用懂「托盘」黑话 */
-      '\n也可在屏幕右下角的托盘图标右键勾掉';
-    return '<div class="card gcard dl-gcard' + (done ? ' is-done' : '') +
-        '" style="--gc:var(--brand)" data-id="' + escHtml(it.id) +
-        '" data-tip="' + escHtml(tip) + '" title="点击勾掉/恢复今日打卡">' +
-      '<div class="gcard-head">' +
-        '<span class="gcard-ico ph">' + escHtml(first) + '</span>' +
-        '<div class="gcard-name"><b>' + escHtml(it.name) + '</b></div>' +
-        '<div class="gcard-streak"><b class="value">' + Number(it.streak || 0) +
-        '</b><small>连续天数</small></div>' +
-      '</div>' +
-      /* 二值状态没有「进度」可言（2026-11-12 用户裁）：去伪进度条，
-         底行只留模式文字——完成态由打卡钮颜色表达 */
-      /* 打卡钮在底行右端（2026-11-14 用户裁决）：与「每天」行中线对齐，
-         不贴角——卡片自身 padding 即空隙 */
-      '<div class="gcard-daily"><span class="dim">' + escHtml(modeTxt) + '</span>' +
-        '<button type="button" class="dl-toggle' + (done ? ' done' : '') +
-        '" data-id="' + escHtml(it.id) + '" title="点击勾掉/恢复今日">' +
-        (done ? '✓ 已打卡' : '打卡') + '</button>' +
-      '</div>' +
-      '</div>';
-  }).join('');
+  renderOverview();
 }
 
 async function toggleDailiesEnable(id, enabled, box){
@@ -2314,6 +2265,36 @@ function currentDailiesMode(){
   return b ? b.dataset.mode : 'merged';
 }
 
+/* 多提醒时刻（2026-11-25）：从 .df-time-input 收集合法 HH:MM（去重保序）。
+   独立成函数便于测试；空/非法过滤，与后端口径一致。 */
+function collectDailiesTimes(){
+  const out = [];
+  document.querySelectorAll('.df-time-input').forEach(function(inp){
+    const v = (inp.value || '').trim();
+    if (/^\d{1,2}:\d{2}$/.test(v) && out.indexOf(v) < 0 && out.length < 5) out.push(v);
+  });
+  return out;
+}
+
+/* 生成一行时刻输入（含删除钮）；value 空=新行。至少保留一行。 */
+function addDailiesTimeLine(value){
+  const wrap = document.getElementById('df-times');
+  if (!wrap) return;
+  const lines = wrap.querySelectorAll('.df-time-line');
+  if (lines.length >= 5) return;
+  const row = document.createElement('div');
+  row.className = 'df-time-line';
+  const inp = document.createElement('input');
+  inp.type = 'time'; inp.className = 'df-time-input'; inp.step = '60';
+  inp.value = value || '';
+  inp.addEventListener('input', updateDailiesPreview);
+  const del = document.createElement('button');
+  del.type = 'button'; del.className = 'mini df-time-del'; del.textContent = '×';
+  del.title = '删除这个时刻';
+  row.appendChild(inp); row.appendChild(del);
+  wrap.appendChild(row);
+}
+
 function updateDailiesPreview(){
   const ta = document.getElementById('df-template');
   const rawName = document.getElementById('df-name').value.trim();
@@ -2322,7 +2303,7 @@ function updateDailiesPreview(){
     || dlState.default_template
     || '{status} {name}：今日进度（{progress}）';
   const timeVal = currentDailiesMode() === 'standalone'
-    ? (document.getElementById('df-time').value || '--:--') : '';
+    ? (collectDailiesTimes().join('、') || '--:--') : '';
   /* 预览按未完成态示意（推送发生在未完成时）；{status}/{progress} 由后端按实态渲染 */
   const txt = tpl.replace(/\{name\}/g, name).replace(/\{time\}/g, timeVal)
     .replace(/\{status\}/g, '[未完成]').replace(/\{progress\}/g, '0/1')
@@ -2350,9 +2331,10 @@ function setDailiesMode(mode){
     b.classList.toggle('on', b.dataset.mode === mode);
   });
   const row = document.getElementById('df-time-row');
-  const time = document.getElementById('df-time');
   if (row) row.classList.toggle('is-disabled', mode !== 'standalone');
-  if (time) time.disabled = mode !== 'standalone';
+  document.querySelectorAll('.df-time-input').forEach(function(i){ i.disabled = mode !== 'standalone'; });
+  const add = document.getElementById('df-time-add');
+  if (add) add.disabled = mode !== 'standalone';
   updateDailiesPreview();
 }
 
@@ -2363,7 +2345,16 @@ function openDailiesModal(id){
     id ? '编辑提醒' : '新增提醒';
   document.getElementById('df-name').value = it.name || '';
   setDailiesMode(it.mode || 'merged');
-  document.getElementById('df-time').value = it.time || '20:00';
+  // 多时刻：先清掉旧行（保留第一行），再按 times[] 重建
+  const timesWrap = document.getElementById('df-times');
+  if (timesWrap) {
+    const lines = timesWrap.querySelectorAll('.df-time-line');
+    for (let k = lines.length - 1; k >= 1; k--) lines[k].remove();
+    const first = timesWrap.querySelector('.df-time-input');
+    const list = (it.times && it.times.length) ? it.times : [it.time || '20:00'];
+    if (first) first.value = list[0] || '20:00';
+    for (let k = 1; k < list.length; k++) addDailiesTimeLine(list[k]);
+  }
   document.getElementById('df-reset').value = it.reset || '04:00';
   setDays(it.days);
   document.getElementById('df-enabled').checked = it.enabled !== false;
@@ -2389,13 +2380,11 @@ document.getElementById('dailies-list').addEventListener('click', function(e){
   const del = e.target.closest('.dl-del');
   if (del) postDailiesDelete(del.dataset.id);
 });
-const manualGroupEl = document.getElementById('manual-group');
-if (manualGroupEl) {
-  manualGroupEl.addEventListener('click', function(e){
-    const btn = e.target.closest('.dl-toggle');   // 勾选只走看得见的按钮，整卡隐藏点击已删
-    if (btn) toggleDailiesDone(btn.dataset.id, !btn.classList.contains('done'), null);
-  });
-}
+/* 自定义卡打卡按钮：合并后卡片在 #h-stats，用 document 级委托（整卡隐藏点击已删） */
+document.addEventListener('click', function(e){
+  const btn = e.target.closest('.dl-toggle');
+  if (btn) toggleDailiesDone(btn.dataset.id, !btn.classList.contains('done'), null);
+});
 const accDlEl = document.getElementById('acc-dailies');
 if (accDlEl) {
   accDlEl.addEventListener('toggle', function(){
@@ -2406,6 +2395,25 @@ document.getElementById('df-mode').addEventListener('click', function(e){
   const b = e.target.closest('button[data-mode]');
   if (b) setDailiesMode(b.dataset.mode);
 });
+const dfTimeAdd = document.getElementById('df-time-add');
+if (dfTimeAdd) dfTimeAdd.addEventListener('click', function(){ addDailiesTimeLine(''); });
+// 事件委托（动态行免疫重绘/重复绑定）：删时刻 + 输入预览，统一处理所有行含第一行
+const dfTimesWrap = document.getElementById('df-times');
+if (dfTimesWrap) {
+  dfTimesWrap.addEventListener('click', function(e){
+    const del = e.target.closest('.df-time-del');
+    if (!del) return;
+    const line = del.closest('.df-time-line');
+    const lines = dfTimesWrap.querySelectorAll('.df-time-line');
+    if (lines.length <= 1) {
+      const inp = line.querySelector('.df-time-input');
+      if (inp) { inp.value = ''; updateDailiesPreview(); }
+    } else { line.remove(); updateDailiesPreview(); }
+  });
+  dfTimesWrap.addEventListener('input', function(e){
+    if (e.target.closest('.df-time-input')) updateDailiesPreview();
+  });
+}
 document.getElementById('df-days').addEventListener('click', function(e){
   const chip = e.target.closest('.wd-chip');
   if (chip) chip.classList.toggle('on');   // 多选，全不选在保存时拦截
@@ -2442,11 +2450,11 @@ document.getElementById('df-save').addEventListener('click', function(){
   const btn = this;
   const name = document.getElementById('df-name').value.trim();
   const mode = currentDailiesMode();
-  const time = document.getElementById('df-time').value;
+  const times = mode === 'standalone' ? collectDailiesTimes() : [];
   const err = document.getElementById('df-err');
   if (!name) { err.textContent = '名称不能为空'; err.hidden = false; return; }
-  if (mode === 'standalone' && !time) {
-    err.textContent = '独立时刻需要选择时间'; err.hidden = false; return;
+  if (mode === 'standalone' && !times.length) {
+    err.textContent = '独立时刻至少需要选择一个时间'; err.hidden = false; return;
   }
   const days = collectDays();
   if (!days.some(Boolean)) {
@@ -2456,7 +2464,9 @@ document.getElementById('df-save').addEventListener('click', function(){
   btn.disabled = true;
   const payload = {
     action: dlEditingId ? 'update' : 'add',
-    name: name, mode: mode, time: mode === 'standalone' ? time : '',
+    name: name, mode: mode,
+    time: mode === 'standalone' ? (times[0] || '') : '',
+    times: times,
     reset: document.getElementById('df-reset').value || '04:00',
     template: document.getElementById('df-template').value.trim(),
     enabled: document.getElementById('df-enabled').checked,
@@ -2478,6 +2488,16 @@ document.getElementById('df-save').addEventListener('click', function(){
 });
 
 loadDailies().catch(function(){});   // 初始拉一次（报表组同源）
+
+/* dl-refresh-bind-begin */
+/* 托盘打卡走 C# 壳 POST toggle_done，只刷托盘菜单——已打开的概览页若一直
+   停留就看不到刚打的卡。切回窗口 / 从后台变可见时重拉（方案A，零后端改动，
+   不给接口添轮询请求）：数据同账本（custom_dailies_state.json），只补刷新触发。 */
+window.addEventListener('focus', function(){ loadDailies().catch(function(){}); });
+document.addEventListener('visibilitychange', function(){
+  if (!document.hidden) loadDailies().catch(function(){});
+});
+/* dl-refresh-bind-end */
 
 /* ========================= 折叠面板参数摘要 =========================
    每个设置行标题右侧的 11px 摘要，数据永远取当前 DOM（开关 + 输入框）。
@@ -2558,8 +2578,6 @@ document.getElementById('btn-live-refresh')
   .addEventListener('click', function(){ loadLive(true); });
 document.getElementById('btn-act-refresh')
   .addEventListener('click', refreshActivities);
-document.getElementById('btn-push-refresh')
-  .addEventListener('click', loadPushRecent);
 /* 活动卡片是动态渲染的，删除按钮与抽屉把手用事件委托挂在容器上 */
 document.getElementById('act-list').addEventListener('click', function(e){
   if (!e.target.closest) return;
@@ -2567,6 +2585,12 @@ document.getElementById('act-list').addEventListener('click', function(e){
   if (handle) {                                   // 「已完成」抽屉：点击展开 / 再点收起
     const drawer = handle.closest('.act-drawer');
     if (drawer) drawer.classList.toggle('open');
+    return;
+  }
+  const cdToggle = e.target.closest('.act-cd-toggle');
+  if (cdToggle) {                                  // #12：点剩余/距开启时间展开始末时间
+    const card = cdToggle.closest('.acard');
+    if (card) card.classList.toggle('time-open');
     return;
   }
   const btn = e.target.closest('.act-del');
@@ -2585,6 +2609,32 @@ async function saveTimes(times){
     if (!d.ok) { toast(d.message || '保存失败', true); return false; }
     renderSchedule(d, true);      // 保存结果是权威数据，无视拖动避让
     toast(d.message || '已保存');
+    return true;
+  } catch (e) {
+    toast('保存失败：' + e, true);
+    return false;
+  }
+}
+
+/* 周常保存统一入口（照抄自定义提醒 postJSON→ok→toast→render 模式）：
+   显式 kind:'weekly' 让后端不再靠字段名猜路由，避免误走 check_times 报「times 必须是数组」。
+   times/enabled 省略时从当前 DOM 读（供开关 change 用）。 */
+var WD_LABELS = ['周一','周二','周三','周四','周五','周六','周日'];
+function weeklyTimesFromDom(){
+  return [...document.querySelectorAll('#weekly-times .chip-time')]
+    .map(function(el){ return el.dataset.weeklySlot || ''; })
+    .filter(function(t){ return /^[0-6]\|\d{1,2}:\d{2}$/.test(t); });
+}
+async function saveWeekly(times, enabled){
+  if (times === undefined) times = weeklyTimesFromDom();
+  if (enabled === undefined) enabled = !!(document.getElementById('weekly-toggle') || {}).checked;
+  const payload = {
+    kind: 'weekly', weekly_reminder_enabled: enabled, weekly_reminder_times: times
+  };
+  try {
+    const d = await postJSON('/api/schedule', payload);
+    if (!d.ok) { toast(d.message || '保存失败', true); return false; }
+    renderSchedule(d, true);
     return true;
   } catch (e) {
     toast('保存失败：' + e, true);
@@ -2619,6 +2669,36 @@ document.getElementById('d-times').addEventListener('click', async function(e){
 });
 
 document.getElementById('btn-add-time').addEventListener('click', addTime);
+/* 周常统一提醒（#2 2026-11-27）：开关/添加/删除都走 saveWeekly 一条链路 */
+(function(){
+  const toggle = document.getElementById('weekly-toggle');
+  const addBtn = document.getElementById('weekly-time-add');
+  const box = document.getElementById('weekly-times');
+  if (toggle) toggle.addEventListener('change', function(){
+    // 前端预填：打开开关且无时间点时，默认周日 18:00（2026-11-27 用户拍板）
+    const cur = weeklyTimesFromDom();
+    if (toggle.checked && cur.length === 0) { saveWeekly(['6|18:00'], true); return; }
+    saveWeekly();
+  });
+  if (addBtn) addBtn.addEventListener('click', async function(){
+    const input = document.getElementById('weekly-new-time');
+    const wdSel = document.getElementById('weekly-new-weekday');
+    const value = (input.value || '').trim();
+    if (!value) { toast('请先选择时间', true); return; }
+    const wd = wdSel ? wdSel.value : '6';
+    const slot = wd + '|' + value;
+    const cur = weeklyTimesFromDom();
+    if (cur.length >= 5) { toast('最多 5 个提醒时刻', true); return; }
+    if (cur.indexOf(slot) >= 0) { toast('这个时间点已经有了', true); return; }
+    if (await saveWeekly(cur.concat([slot]))) toast('已添加');
+  });
+  if (box) box.addEventListener('click', async function(e){
+    const del = e.target.closest('[data-weekly-remove]');
+    if (!del) return;
+    const cur = weeklyTimesFromDom();
+    if (await saveWeekly(cur.filter(function(t){ return t !== del.dataset.weeklyRemove; }))) toast('已删除');
+  });
+})();
 /* 时间轴点击落点：点击位置换算成分钟（0–1439，四舍五入到整分），
    写入时间输入框后调 addTime() —— 与「添加」按钮共用同一条去重 + 保存链路，
    点在已有圆点上会得到「这个时间点已经有了」提示，不会误删。 */
@@ -2834,6 +2914,297 @@ function rlSelect(t){
   });
 })();
 
+/* ========================================================================
+ * 卡片拖拽排序（2026-11-26，优化清单 #6/#8）
+ * 顺序存 localStorage（rl-order-*），不碰后端数据契约。
+ * 复用上面标尺圆点的 pointer 范式：阈值防误触、setPointerCapture、
+ * Esc/pointercancel 回滚、松手才提交最终顺序。
+ * 位置抽象成一维 id 数组；一律用 shift 插入式（其余卡保持相对顺序，2026-11-27 用户裁决网格不再 swap 互换）。
+ * ======================================================================== */
+
+/* 读顺序：过滤已不存在的 id（账号解绑），新出现的 id 按 validIds 默认序补齐 */
+function loadOrder(key, validIds){
+  let raw;
+  try { raw = JSON.parse(localStorage.getItem(key) || '[]'); }
+  catch (e) { raw = []; }
+  if (!Array.isArray(raw)) raw = [];
+  const valid = new Set(validIds);
+  const seen = new Set();
+  const out = [];
+  raw.forEach(function(id){
+    if (valid.has(id) && !seen.has(id)) { out.push(id); seen.add(id); }
+  });
+  validIds.forEach(function(id){ if (!seen.has(id)) out.push(id); });
+  return out;
+}
+
+function saveOrder(key, idArray){
+  try { localStorage.setItem(key, JSON.stringify(idArray)); } catch (e) {}
+}
+
+/* 合并网格的统一顺序（纯函数，不写 localStorage——首渲染两批数据可能只到一批，
+   若此时固化半批顺序会导致「谁先到谁在前」的不稳定默认序）。顺序只在用户拖动时由 onCommit 落盘。 */
+function getOverviewOrder(gameIds, dailyIds){
+  gameIds = gameIds || []; dailyIds = dailyIds || [];
+  const valid = gameIds.concat(dailyIds);   // 默认序：游戏在前、自定义在后（稳定）
+  let raw;
+  try { raw = JSON.parse(localStorage.getItem('rl-order-overview') || 'null'); }
+  catch (e) { raw = null; }
+  if (!Array.isArray(raw)) {
+    // 未拖过：老 rl-order-gcards 顺序（若有）优先，其余按默认序
+    let old;
+    try { old = JSON.parse(localStorage.getItem('rl-order-gcards') || '[]'); }
+    catch (e) { old = []; }
+    if (!Array.isArray(old)) old = [];
+    raw = old.filter(function(id){ return gameIds.indexOf(id) >= 0; }).concat(valid);
+  }
+  const validSet = new Set(valid), seen = new Set(), out = [];
+  raw.forEach(function(id){ if (validSet.has(id) && !seen.has(id)) { out.push(id); seen.add(id); } });
+  valid.forEach(function(id){ if (!seen.has(id)) out.push(id); });
+  return out;
+}
+
+function reorderSwap(ids, from, to){
+  const out = ids.slice();
+  if (from === to || from < 0 || to < 0 || from >= out.length || to >= out.length) return out;
+  const t = out[from]; out[from] = out[to]; out[to] = t;
+  return out;
+}
+
+function reorderShift(ids, from, to){
+  const out = ids.slice();
+  if (from === to || from < 0 || to < 0 || from >= out.length || to >= out.length) return out;
+  const m = out.splice(from, 1)[0];
+  out.splice(to, 0, m);
+  return out;
+}
+
+/* 把 container 的直接子项变成可拖拽。
+   opts = { items: ()=>[{id,el}], key, mode:'swap'|'shift', onCommit:(ids,key)=>void }
+   拖动中 makeSortable 自己用 appendChild 移动 DOM 节点（不销毁、pointer capture 不丢），
+   松手时按 DOM 当前顺序读 id 数组提交；Esc/pointercancel 回滚到起始顺序、不提交。
+   容器子项需带 data-sort-id 属性（与 items() 的 id 对应）。 */
+function makeSortable(container, opts){
+  if (!container) return { destroy: function(){} };
+  const THRESH = 6;   // px，防点击误判成拖动
+  let st = null;
+  function idEls(){   // id -> el 映射（每次现取，节点对象稳定）
+    const m = {};
+    (opts.items() || []).forEach(function(it){ if (it && it.el) m[it.id] = it.el; });
+    return m;
+  }
+  function idsFromDom(){
+    return Array.prototype.slice.call(container.querySelectorAll('[data-sort-id]'))
+      .map(function(el){ return el.getAttribute('data-sort-id'); });
+  }
+  function place(ids, map){
+    // appendChild 把已有节点移到末尾，按目标顺序依次 append 即完成重排；不销毁节点
+    ids.forEach(function(id){ if (map[id]) container.appendChild(map[id]); });
+  }
+  function cleanup(){
+    if (!st) return;
+    try { container.releasePointerCapture(st.pointerId); } catch (e) {}
+    (st.ids || []).forEach(function(id){ if (st.map[id]) st.map[id].classList.remove('is-dragging'); });
+    st = null;
+    document.body.classList.remove('rl-dragging');
+  }
+  var _onDown = function(e){
+    if (e.button !== 0) return;
+    // 交互元素（按钮/勾选框/链接）不发起拖拽：setPointerCapture 会把 click 的 target
+    // 重定向到容器，吞掉卡内按钮（如自定义卡打卡 .dl-toggle）的点击
+    if (e.target.closest('button, input, a, select, textarea')) return;
+    // 有 handle 时只认手柄起点（行内有按钮/勾选框，防误触）；无 handle 则整卡可拖
+    if (opts.handle && !e.target.closest(opts.handle)) return;
+    const el = e.target.closest('[data-sort-id]');
+    if (!el || !container.contains(el)) return;
+    const map = idEls();
+    const id = el.getAttribute('data-sort-id');
+    if (!map[id]) return;
+    st = { pointerId: e.pointerId, id: id, x0: e.clientX, y0: e.clientY,
+           moved: false, map: map, ids: idsFromDom(), start: idsFromDom() };
+    try { container.setPointerCapture(e.pointerId); } catch (err) {}
+  };
+  var _onMove = function(e){
+    if (!st) return;
+    if (!st.moved) {
+      if (Math.abs(e.clientX - st.x0) < THRESH && Math.abs(e.clientY - st.y0) < THRESH) return;
+      st.moved = true;
+      document.body.classList.add('rl-dragging');
+      if (st.map[st.id]) st.map[st.id].classList.add('is-dragging');
+    }
+    const ids = idsFromDom();
+    let from = ids.indexOf(st.id);
+    if (from < 0) return;
+    let to = from;
+    const all = Array.prototype.slice.call(container.querySelectorAll('[data-sort-id]'));
+    for (let i = 0; i < all.length; i++) {
+      const r = all[i].getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+        to = i; break;
+      }
+    }
+    if (to !== from) {
+      const next = (opts.mode === 'shift') ? reorderShift(ids, from, to) : reorderSwap(ids, from, to);
+      place(next, st.map);   // 原地重排，节点不销毁
+      st.ids = next;
+    }
+  };
+  var _finish = function(commit){
+    if (!st) return;
+    const moved = st.moved, finalIds = st.ids.slice(), startIds = st.start.slice();
+    cleanup();
+    if (!moved || !commit) {
+      if (!commit) place(startIds, idEls());   // Esc/cancel：回滚到拖动前顺序
+      return;
+    }
+    if (finalIds.join('\u0000') !== startIds.join('\u0000') && opts.onCommit) {
+      opts.onCommit(finalIds, opts.key, startIds);
+    }
+  };
+  var _onUp = function(){ _finish(true); };
+  var _onCancel = function(){ _finish(false); };
+  var _onKey = function(e){
+    if (st && st.moved && e.key === 'Escape') { e.preventDefault(); _finish(false); }
+  };
+  container.addEventListener('pointerdown', _onDown);
+  container.addEventListener('pointermove', _onMove);
+  container.addEventListener('pointerup', _onUp);
+  container.addEventListener('pointercancel', _onCancel);
+  window.addEventListener('keydown', _onKey);
+  const api = { destroy: function(){
+    container.removeEventListener('pointerdown', _onDown);
+    container.removeEventListener('pointermove', _onMove);
+    container.removeEventListener('pointerup', _onUp);
+    container.removeEventListener('pointercancel', _onCancel);
+    window.removeEventListener('keydown', _onKey);
+    cleanup();
+  }};
+  return api;
+}
+
+/* 按 localStorage 顺序重排游戏数组（无效/新增 id 由 loadOrder 兜底）。
+   三处日常卡渲染点共用，保证拖动后的顺序在重绘/刷新后保持。 */
+function orderGames(games, key){
+  const list = games || [];
+  const byId = {};
+  list.forEach(function(g){ byId[g.game || g.id] = g; });
+  return loadOrder(key, list.map(function(g){ return g.game || g.id; }))
+    .map(function(id){ return byId[id]; }).filter(Boolean);
+}
+
+/* 合并网格统一渲染：游戏卡 + 自定义卡混排，null-safe（两数据源独立异步）。
+   顺序由 rl-order-overview 决定，游戏id与cd-自定义id天然不冲突。 */
+function renderOverview(){
+  const box = document.getElementById('h-stats');
+  if (!box) return;
+  const games = (lastHistory && lastHistory.games) || [];
+  const dailies = (dlState.items || []).filter(function(it){ return it.planned_today !== false; });
+  const byId = {};
+  games.forEach(function(g){ byId[g.game || g.id] = { kind: 'game', data: g }; });
+  dailies.forEach(function(it){ byId[it.id] = { kind: 'daily', data: it }; });
+  const cards = [];
+  getOverviewOrder(games.map(function(g){ return g.game || g.id; }),
+                   dailies.map(function(it){ return it.id; })).forEach(function(id){
+    const entry = byId[id];
+    if (!entry) return;
+    cards.push(entry.kind === 'game' ? gameCardHtml(entry.data) : dailyCardHtml(entry.data));
+  });
+  box.innerHTML = '<div class="gcards">' + cards.join('') + '</div>';
+  bindGcardsSort();
+}
+
+var _gcardsSort = null;
+/* 每次 .gcards 重建后重绑：先销毁旧实例，再绑新容器容器节点。
+   onCommit 只落 localStorage（R1：同步弹窗在 Task4 才引入）。 */
+function bindGcardsSort(){
+  const grid = document.querySelector('#h-stats .gcards');
+  if (!grid) return;
+  if (_gcardsSort) { try { _gcardsSort.destroy(); } catch (e) {} _gcardsSort = null; }
+  _gcardsSort = makeSortable(grid, {
+    items: function(){
+      return Array.prototype.slice.call(grid.querySelectorAll('[data-sort-id]'))
+        .map(function(el){ return { id: el.getAttribute('data-sort-id'), el: el }; });
+    },
+    mode: 'shift',
+    onCommit: function(ids, key, fromIds){ askSyncOrder(ids, fromIds); }
+  });
+}
+
+/* 实时体力卡排序：单向，只写 rl-order-live，不影响日常 */
+var _liveSort = null;
+function bindLiveSort(){
+  const grid = document.getElementById('live-grid');
+  if (!grid || !grid.querySelector('[data-sort-id]')) {
+    if (_liveSort) { try { _liveSort.destroy(); } catch (e) {} _liveSort = null; }
+    return;
+  }
+  if (_liveSort) { try { _liveSort.destroy(); } catch (e) {} _liveSort = null; }
+  _liveSort = makeSortable(grid, {
+    items: function(){
+      return Array.prototype.slice.call(grid.querySelectorAll('[data-sort-id]'))
+        .map(function(el){ return { id: el.getAttribute('data-sort-id'), el: el }; });
+    },
+    mode: 'shift',
+    onCommit: function(ids){ saveOrder('rl-order-live', ids); }
+  });
+}
+
+/* 按给定 id 顺序原地重排已有 DOM 节点（不重绘数据、不丢事件） */
+function reorderDomById(container, ids){
+  if (!container) return;
+  const map = {};
+  Array.prototype.slice.call(container.querySelectorAll('[data-sort-id]'))
+    .forEach(function(el){ map[el.getAttribute('data-sort-id')] = el; });
+  ids.forEach(function(id){ if (map[id]) container.appendChild(map[id]); });
+}
+
+/* 日常拖完弹窗：确认是否把顺序同步到实时。三分支：
+   同步=日常+实时都存；不同步=只存日常；取消=日常也不存、DOM 回滚到旧顺序。 */
+var _pendingGcardOrder = null;
+var _pendingGcardFrom = null;
+function askSyncOrder(ids, fromIds){
+  _pendingGcardOrder = ids.slice();
+  _pendingGcardFrom = Array.isArray(fromIds) ? fromIds.slice() : ids.slice();
+  const m = document.getElementById('sync-order-modal');
+  if (m) m.hidden = false;
+}
+function closeSyncOrder(){ const m = document.getElementById('sync-order-modal'); if (m) m.hidden = true; }
+/* 2A：混排顺序里只取游戏 id（cd- 开头的自定义 id 忽略），保持相对顺序 */
+function gameIdsOf(ids){
+  return (ids || []).filter(function(id){ return String(id).indexOf('cd-') !== 0; });
+}
+function confirmSyncYes(){
+  const ids = _pendingGcardOrder || [];
+  const gameIds = gameIdsOf(ids);
+  saveOrder('rl-order-overview', ids);
+  saveOrder('rl-order-live', gameIds);
+  reorderDomById(document.querySelector('#h-stats .gcards'), ids);
+  reorderDomById(document.getElementById('live-grid'), gameIds);
+  closeSyncOrder(); toast('已同步到实时体力');
+}
+function confirmSyncNo(){
+  saveOrder('rl-order-overview', _pendingGcardOrder || []);
+  closeSyncOrder();
+}
+function cancelSyncOrder(){
+  // 不落库：日常 DOM 回滚到拖动前顺序（_finish 传来的 startIds）
+  const grid = document.querySelector('#h-stats .gcards');
+  if (grid) reorderDomById(grid, _pendingGcardFrom || []);
+  closeSyncOrder();
+}
+(function bindSyncOrderModal(){
+  const yes = document.getElementById('sync-order-yes');
+  const no = document.getElementById('sync-order-no');
+  const cancel = document.getElementById('sync-order-cancel');
+  const x = document.getElementById('sync-order-x');
+  const mask = document.getElementById('sync-order-modal');
+  if (yes) yes.addEventListener('click', confirmSyncYes);
+  if (no) no.addEventListener('click', confirmSyncNo);
+  if (cancel) cancel.addEventListener('click', cancelSyncOrder);
+  if (x) x.addEventListener('click', cancelSyncOrder);
+  if (mask) mask.addEventListener('click', function(e){ if (e.target === mask) cancelSyncOrder(); });
+})();
+
 /* ▲▼ 微调：有选中点 → 改库；没选中 → 只改输入框 */
 let rlMoveTimer = null;
 /* 立即落库：拖动松手走这条，0 延迟 */
@@ -3002,7 +3373,6 @@ async function controlDaemon(action){
   /* 死命令：点停止 = 前端 heartbeatTimer 立刻停 + 后端 /api/daemon/stop 真停进程，
      两件事必须同时发生；若后端失败，finally 的 loadSchedule 会把状态纠回来。
      拨杆开关（2026-11-12 用户裁决）：checked=运行，操作中禁用防 3s 轮询翻杆 */
-  if (action === 'stop') stopHeartbeat();
   try {
     const d = await postJSON('/api/daemon/' + action, {});
     if (d.daemon) renderDaemon(d.daemon);
@@ -3192,7 +3562,7 @@ function renderLive(d){
   } else {
     /* 每游戏一张便笺卡（HoYoLAB 实时便笺形态）：卡片直接作为网格子项
        （不加包装层——包装 div 会独占一条网格轨道，把卡片挤成竖排） */
-    box.innerHTML = games.map(function(g){
+    box.innerHTML = orderGames(games, 'rl-order-live').map(function(g){
       const name = escHtml(g.game_name || g.game);
       const head = '<div class="live-card-head">' + gameIconHtml(g.game) +
         '<b class="live-name">' + name + '</b>';
@@ -3215,7 +3585,7 @@ function renderLive(d){
            .live-card-head；body 之后必须再补一个 </div> 才闭合 .live-card。
            2026-11-05 修复：原写法漏了末尾这个（只有 1 个 </div>），导致整张卡
            不闭合、后续游戏卡全被吞进第一张里，网格塌成一列、卡高变 0。 */
-        return '<div class="live-card" style="--gc:' + gameDotColor(g.game) + '">' + head + '</div>' + body + '</div>';
+        return '<div class="live-card" data-sort-id="' + escHtml(g.game) + '" style="--gc:' + gameDotColor(g.game) + '">' + head + '</div>' + body + '</div>';
       }
       /* 2026-11-09 用户裁决：实时体力 = 纯体力视图，与日常进度无关——
          无体力数据的游戏（失败/待上线/未建号/未解锁）不在这里出现，
@@ -3230,9 +3600,9 @@ function renderLive(d){
          满格时悬浮说明，防止「游戏内明明更多」的困惑。 */
       const capTip = (g.game === 'zzz' && r.current != null && max != '?' &&
                       r.current >= r.maximum)
-        ? ' title="已满。米游社接口不含溢出部分：游戏内用道具超出 240 的体力无法显示（接口无对应字段）"'
+        ? ' title="体力已满。米游社接口不返回溢出部分，游戏内用道具超出 240 的体力无法显示。"'
         : '';
-      return '<div class="live-card" style="--gc:' + gameDotColor(g.game) + '">' + head + '</div>' +
+      return '<div class="live-card" data-sort-id="' + escHtml(g.game) + '" style="--gc:' + gameDotColor(g.game) + '">' + head + '</div>' +
         '<div class="live-res"' + capTip + '><b class="mono">' + r.current +
         ' <span class="dim">/ ' + max + '</span></b><span class="dim">' +
         escHtml(r.name) + '</span></div>' +
@@ -3248,12 +3618,12 @@ function renderLive(d){
     hint.textContent = '查询时间 ' + (d.generated_at || '-') +
       (d.cached ? (d.stale ? '（历史缓存 · 点「刷新」获取实时）' : '（45 秒内缓存）') : '');
   }
-  // 迷你卡的体力行用最新数据重绘（报表页当前可见时才有意义）
-  const statsBox = document.getElementById('h-stats');
-  if (lastHistory && lastHistory.has_data && statsBox && statsBox.querySelector('.gcard')) {
-    statsBox.innerHTML = '<div class="gcards">' +
-      (lastHistory.games || []).map(gameCardHtml).join('') + '</div>';
-  }
+  // 实时数据到手后重绘合并概览（游戏卡体力行更新）。
+  // 弹窗待确认 / 正在拖动时跳过：否则后台轮询重绘会把待提交的新顺序弹回旧序（reviewer #2）
+  const syncOpen = document.getElementById('sync-order-modal') &&
+                   !document.getElementById('sync-order-modal').hidden;
+  if (!syncOpen && !document.body.classList.contains('rl-dragging')) renderOverview();
+  bindLiveSort();
   renderKpiResin(d);
   /* 实时结果一到手就重算「今日完成」KPI：live 说已完成的立刻计入，
      不等下一次巡检落盘 —— KPI 与表格永远对得上 */
@@ -3393,12 +3763,26 @@ function actUrgencyAttr(it, isHero){
   return '';
 }
 
+/* 活动是否**真的结束了**（2026-11-26 方案 B）：只看 end_time 是否已过。
+   **绝不能拿 status==='已完成' 当结束判据**——星铁接口那个状态表示
+   「玩家任务进度做完了」，不是「活动结束」。实例：奇库寻遗进度 120/120
+   但 end_time 还剩 20 多天，被误收进「已完成」抽屉，用户以为活动过期。
+   end 是后端 format 出来的 'YYYY-MM-DD HH:MM:SS'（本地时间），
+   把空格换成 T 再 parse，避免部分宿主把纯空格格式当非法。*/
+function actEnded(it){
+  const raw = String((it && it.end) || '').trim();
+  if (!raw) return false;              // 无结束时间 = 常驻/未定，不算结束
+  const ms = Date.parse(raw.replace(' ', 'T'));
+  if (!isFinite(ms)) return false;
+  return ms <= Date.now();
+}
+
 /* isHero：最紧急的 1 张 → 2x2 英雄卡（hero class）+ 紧迫感描边；
    heroSlim=true 时只保留描边不占 2x2（英雄卡没内容可展示时不撑大片留白） */
 function actCardHtml(it, isHero, heroSlim){
   const id = escHtml(it.id || '');
   const st = shortRange(it.start), en = shortRange(it.end);
-  const ended = it.status === '已完成';
+  const ended = actEnded(it);
   const timeCls = ended ? 't-end' : (it.not_started ? 't-up' : 't-on');
   /* 紧迫度徽章（2026-11-01 方案 A）：≤24h 红 / ≤3 天琥珀 / 其余灰。
      档位只认后端 hours_left，缺值或非正数一律灰——绝不前端估时间 */
@@ -3416,6 +3800,8 @@ function actCardHtml(it, isHero, heroSlim){
      已推的打勾，-1 档显「关」——数据全部来自后端 payload，前端零推算 */
   const tierNames = {1: '规划', 2: '冲刺', 3: '抢救'};
   const tierBadge = (function(){
+    // #12：未进入结束提醒窗口的活动不显示三段档位图标
+    if (!it.ending_soon) return '';
     const set = Array.isArray(it.tiers_set) ? it.tiers_set : [];
     if (!set.some(function(t){ return t >= 0; })) return '';
     const fired = Array.isArray(it.tiers_fired) ? it.tiers_fired : [];
@@ -3430,8 +3816,8 @@ function actCardHtml(it, isHero, heroSlim){
     return '<div class="act-tiers">' + chips + '</div>';
   })();
   /* 合并组卡（2026-11-09 用户裁决三连）：成员清单不再占卡体——
-     光标悬浮经 data-tip 显示全部成员；× 整组删除（逐个写黑名单）。
-     卡体与普通卡同构同高 */
+     点「等 N 项」展开成员抽屉；× 整组删除（逐个写黑名单）。
+     卡体与普通卡同构同高。2026-11-27：删掉悬停 data-tip（与点击抽屉重复） */
   const mergedList = (it.merged && it.merged.length > 1)
     ? '<div class="act-merged">' + it.merged.map(function(t, i){
         var mid = (it.merged_ids || [])[i] || '';
@@ -3446,11 +3832,15 @@ function actCardHtml(it, isHero, heroSlim){
       it.merged.length + ' 项都不再提醒">×</button>'
     : '<button type="button" class="act-del" data-del="' + id +
       '" title="删除，之后不再提醒">×</button>';
-  const memberTip = (it.merged && it.merged.length > 1)
-    ? ' data-tip="同止成员：' + escHtml(it.merged.join(' · ')) + '"'
-    : '';
+  /* #12：始末时间默认折叠，只留后端算好的倒计时；点倒计时才展开起止 */
+  const startsEnds = '<div class="act-time t-detailed ' + timeCls + '">始 ' +
+    (st || '时间待定') + (en ? ' · 止 ' + en : '') + '</div>';
+  const cdHtml = it.countdown
+    ? '<button type="button" class="act-cd act-cd-toggle ' + cdCls +
+      '" title="点击看起止时间">' + escHtml(it.countdown) + '</button>'
+    : '<div class="act-cd ' + cdCls + '">' + escHtml(it.countdown || '') + '</div>';
   return '<div class="card acard' + (isHero && !heroSlim ? ' hero' : '') + '"' +
-    actUrgencyAttr(it, isHero) + ' data-id="' + id + '"' + memberTip +
+    actUrgencyAttr(it, isHero) + ' data-id="' + id + '"' +
     ' style="--gc:' + (it.cross_game ? 'var(--brand)' : gameDotColor(it.game)) + '">' +
     '<div class="acard-top"><span class="act-game">' + actIconHtml(it) +
       '<span class="act-name">' + escHtml(it.game_name) + '</span></span>' +
@@ -3464,9 +3854,7 @@ function actCardHtml(it, isHero, heroSlim){
           ' title="展开/收起成员列表，可分别删除">等 ' + it.merged.length + ' 项</button>' +
           mergedList + '</span></span>'
         : escHtml(it.title)) + '</span>' + reward + '</div>' +
-    '<div class="act-time ' + timeCls + '">始 ' + (st || '时间待定') +
-      (en ? ' · 止 ' + en : '') + '</div>' +
-    '<div class="act-cd ' + cdCls + '">' + escHtml(it.countdown || '') + '</div>' +
+    cdHtml + startsEnds +
     tierBadge +
     prog +
     '</div>';
@@ -3572,11 +3960,12 @@ function renderActivities(d){
         : '还没有活动数据，点「刷新」拉取。') + '</div>' +
       '</div>';
   } else {
-    // 后端已排好序；已完成单独进抽屉。剩余时间只认后端 hours_left（>0），
-    // 缺值当 Infinity 沉底，不前端估时间
-    const ongoing = items.filter(function(x){ return x.group !== 'upcoming' && x.status !== '已完成'; });
+    // 后端已排好序；**真正结束**（end_time 已过）的才单独进抽屉。
+    // 2026-11-26 方案 B：不再拿 status==='已完成' 当结束判据——那是
+    // 「玩家任务做完了」，活动可能还剩几周（奇库寻遗即此情形）。
+    const ongoing = items.filter(function(x){ return x.group !== 'upcoming' && !actEnded(x); });
     const upcoming = items.filter(function(x){ return x.group === 'upcoming'; });
-    const finished = items.filter(function(x){ return x.status === '已完成'; });
+    const finished = items.filter(function(x){ return actEnded(x); });
     const hlOf = function(x){ const h = +x.hours_left; return h > 0 ? h : Infinity; };
     /* 显示排序（2026-11-14 用户裁决改版）：
        主键 = hours_left **向上取整到小时**——差 1 秒的两个活动显示粒度相同，
@@ -4217,7 +4606,7 @@ function monthDayToggle(el) {
 function renderHistoryEmpty(message, detail){
   // 空状态：统计表清空，表格位置放一句人话（绝不弹红色错误条）
   const statsBox = document.getElementById('h-stats');
-  if (statsBox) statsBox.innerHTML = '';
+  if (statsBox) renderOverview();   // 无游戏数据时仍显示自定义卡（合并网格）
   const monthBadge = document.getElementById('h-month');
   if (monthBadge) monthBadge.textContent = '-';
   const tableBox = document.getElementById('h-table');
@@ -4383,12 +4772,7 @@ function renderHistory(d){
        用户要看的是"界面长什么样、缺的只是数据"，不是一块空白。 */
     if ((d.tracked || []).length && (d.days || []).length) {
       const statsBox = document.getElementById('h-stats');
-      if (statsBox) {
-        // 概览卡用与正常态同一套迷你卡骨架：streak/本月统计以 0 起步，
-        // 今日状态显示"今日无数据"，第一次巡检写入后原样刷新成真实数据
-        statsBox.innerHTML = '<div class="gcards">' +
-          d.games.map(gameCardHtml).join('') + '</div>';
-      }
+      if (statsBox) renderOverview();
       renderHeatmap(d);
       const box = document.getElementById('h-table');
       if (box) {
@@ -4400,18 +4784,8 @@ function renderHistory(d){
     renderHistoryEmpty('暂无历史记录，等待下一次定时检查写入。');
     return;
   }
-  const games = d.games || [];
-  if (!games.length) {
-    renderHistoryEmpty('没有启用任何游戏账号。');
-    return;
-  }
-
-  // --- 日常概览：每款一张迷你卡 ---
-  const statsBox = document.getElementById('h-stats');
-  if (statsBox) {
-    statsBox.innerHTML = '<div class="gcards">' +
-      games.map(gameCardHtml).join('') + '</div>';
-  }
+  // 合并概览：游戏卡 + 自定义卡（renderOverview 自带 null-safe，含无游戏但有自定义卡的情形）
+  renderOverview();
   renderHeatmap(d);
 }
 
@@ -4508,28 +4882,8 @@ function gameCardHtml(g){
     daily = '<div class="gcard-daily"><span class="dim">今日无日常判定数据</span></div>';
   }
 
-  /* 回顾信息（悬浮层）：上次检查｜每日任务明细｜本月统计。
-     顺序固定，一项都不删；#tip 是 textContent，换成「｜」分隔让它自然折行。 */
-  let taskTip;
-  if (why) {
-    taskTip = why;                       // 失败/待更新/未建号的原因（长文只进 tip）
-  } else if (live && (live.tasks || []).length) {
-    taskTip = live.tasks.map(function(t){
-      const hit = /(\d+)\s*\/\s*(\d+)/.exec(t.progress || '');
-      const val = hit ? (parseInt(hit[1], 10) + '/' + parseInt(hit[2], 10))
-                      : (t.progress ? String(t.progress) : (t.done ? '✓' : '✗'));
-      return t.name + ' ' + val;
-    }).join(' · ');
-  } else if (today && today.known) {
-    taskTip = today.finished ? '今日已完成'
-      : '无实时明细 · 历史未完成 ' + (today.unfinished_tasks || 0) + ' 项';
-  } else {
-    taskTip = '无实时明细';
-  }
-  const missed = Number(g.month_missed || 0);
-  const tip = '上次检查 ' + (today && today.last ? shortStamp(today.last) : '—') +
-    ' ｜ ' + taskTip +
-    ' ｜ 本月完成 ' + Number(g.month_done || 0) + ' 天' + (missed > 0 ? ' · 漏 ' + missed : '');
+  /* 2026-11-27 用户裁决：概览区所有卡的悬停弹窗删除（与点击抽屉/卡面信息重复）。
+     原「上次检查｜本月统计」悬浮层整段移除，说明性文字收进概览标题的问号提示。 */
 
   /* 连续天数保护话术：streak > 0 且今天还没做完时，用损失厌恶框架提醒
      「别断」——琥珀不用红（对比是信息不是告警，色彩纪律） */
@@ -4539,7 +4893,7 @@ function gameCardHtml(g){
     ((live && live.finished === false) || (today && today.known && !today.finished)) &&
     new Date().getHours() >= 18;
 
-  return '<div class="card gcard" style="--gc:' + gameDotColor(gid) + '" data-tip="' + escHtml(tip) + '">' +
+  return '<div class="card gcard" style="--gc:' + gameDotColor(gid) + '" data-sort-id="' + escHtml(gid) + '">' +
     '<div class="gcard-head">' + gameIconHtml(gid) +
       '<div class="gcard-name"><b>' + escHtml(gameBaseName(g)) + '</b></div>' +
       '<span class="gcard-today" style="flex:none">' + badge + '</span>' +
@@ -4767,16 +5121,39 @@ document.getElementById('btn-stats-refresh').addEventListener('click', function(
 /* 立即巡检（2026-11-05 P2）：让 daemon 跑一轮并写历史，绑号当天不用等到
    明天第一个时间点才见报表。成功后 12 秒自动重拉一次报表（daemon 0.5s 内
    响应 .run_now 标记，一轮并行查询约 6-15s）。 */
+/* 块B（2026-11-24）：点导出先弹原生「选择文件夹」，选完才导出到该目录。
+   记住上次目录到 localStorage（回车即沿用）；取消则静默返回，不导出不报错。 */
+const DIAG_LAST_DIR_KEY = 'rl-diag-last-dir';
+async function pickDiagFolderAndExport(btn){
+  if (!btn || btn.disabled) return;
+  let last = '';
+  try { last = localStorage.getItem(DIAG_LAST_DIR_KEY) || ''; } catch (e) { last = ''; }
+  const d = await postJSON('/api/diag/pick-folder', { initial_dir: last });
+  if (!d || !d.ok || !d.dir) return;              // 取消：什么都不做
+  try { localStorage.setItem(DIAG_LAST_DIR_KEY, d.dir); } catch (e) { /* 存储不可用不影响导出 */ }
+  return exportDiagnostics(btn, d.dir);
+}
+
 /* 诊断包导出（#3）：控制台守护卡与杀软自检卡共用同一条链路 */
-async function exportDiagnostics(btn){
+async function exportDiagnostics(btn, dir){
   if (!btn || btn.disabled) return;              // 防连点
   const label = btn.dataset.label || '诊断包';
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
   try {
-    const res = await fetch('/api/diag_export').then(function(r){ return r.json(); });
+    // 块B：带 dir 走 POST 导出到用户所选目录；否则保持原 GET 行为
+    const res = dir
+      ? await postJSON('/api/diag_export_ex', { dir: dir })
+      : await fetch('/api/diag_export').then(function(r){ return r.json(); });
     btn.disabled = false; btn.textContent = label;
     if (res && res.ok) {
-      toast('诊断包已导出到桌面');
+      const n = (res.files && res.files.length) || 0;
+      toast('诊断包已导出（' + n + ' 个文件）');
+      // 真实落点由后端 path 给出：桌面不存在时会回退 diagnostics 目录，
+      // 写死「桌面」会骗人（2026-11-24 块A）。路径放只读框，可选中复制。
+      const pathBox = document.getElementById('diag-result-path');
+      const row = document.getElementById('diag-result-row');
+      if (pathBox) pathBox.value = res.path || '';
+      if (row) row.hidden = false;
       if (res.empty && res.empty.length) {
         toast('注意：部分文件为空 — ' + res.empty.join('、'));
       }
@@ -4791,7 +5168,21 @@ async function exportDiagnostics(btn){
 }
 
 const logDiagBtn = document.getElementById('btn-log-diag');
-if (logDiagBtn) logDiagBtn.addEventListener('click', function(){ exportDiagnostics(this); });
+if (logDiagBtn) logDiagBtn.addEventListener('click', function(){ pickDiagFolderAndExport(this); });
+
+/* 块A（2026-11-24）：打开刚导出的诊断包所在文件夹。
+   path 从只读结果行读，后端 _diag_reveal_target 会再校验一遍（双保险）。 */
+const diagOpenBtn = document.getElementById('btn-diag-open-folder');
+if (diagOpenBtn) diagOpenBtn.addEventListener('click', function(){
+  const box = document.getElementById('diag-result-path');
+  const p = box ? box.value : '';
+  if (!p) { toast('还没有导出诊断包', true); return; }
+  postJSON('/api/diag/open-folder', { path: p })
+    .then(function(d){
+      if (!d || !d.ok) toast((d && d.error) || '打开文件夹失败', true);
+    })
+    .catch(function(){ toastConn('无法连接本地服务'); });
+});
 
 /* 杀软拦截自检（#4）：状态驱动渲染——健康=一行绿字，其余信息只在
    疑似/被拦时出现（减法收尾：没必要的东西不占健康态的版面） */
@@ -4852,7 +5243,7 @@ if (accAvEl) {
   });
 }
 const avDiagBtn = document.getElementById('btn-av-diag');
-if (avDiagBtn) avDiagBtn.addEventListener('click', function(){ exportDiagnostics(this); });
+if (avDiagBtn) avDiagBtn.addEventListener('click', function(){ pickDiagFolderAndExport(this); });
 
 document.getElementById('btn-run-now').addEventListener('click', function(){
   const btn = this;
@@ -5012,6 +5403,18 @@ function monthDataSig(d){
   return parts.join(';');
 }
 
+/* #11 月报格子数字：只数真游戏（排除 cd: 伪游戏），显示即实际 */
+function monthDone(games, dayGames){
+  let done = 0, total = 0;
+  (games || []).forEach(function(g){
+    if (String(g.game).indexOf('cd:') === 0) return;
+    total += 1;
+    const c = (dayGames || {})[g.game] || {};
+    if (c.known && c.finished) done += 1;
+  });
+  return { done: done, total: total };
+}
+
 function renderMonthModal(d){
   document.getElementById('month-title').textContent = d.label + ' · 月报';
   document.getElementById('month-prev').disabled = !d.prev;
@@ -5060,21 +5463,18 @@ function renderMonthModal(d){
       const mk = monthGameMark(c, row);
       const cls = mk === '✓' ? ' done' : mk === '✗' ? ' miss' : '';
       const isManual = cur.game.indexOf('cd:') === 0;
-      const tip = (c.known
-        ? (c.finished ? (c.manual ? '已补录' : '已完成') : '未完成 ' + (c.unfinished_tasks || 0) + ' 项')
-        : ((c.checks || 0) > 0 && c.err) ? '检查失败：' + c.err
-        : ((c.checks || 0) > 0) ? '查无数据（当日无有效记录）' : '当日未巡检');
       const editable = !row.future && !!(row.games || {})[cur.game];
       const stateAttr = cls === 'done' ? 'ok' : cls === 'miss' ? 'miss' : 'na';
-      const tip2 = editable ? '长按补录/撤销｜' + tip : tip;
       const gameAttrs = isManual
         ? '" data-dl-id="' + escHtml(cur.game.slice(3)) + '" data-dl-name="' + escHtml(cur.game_name)
         : '" data-game="' + escHtml(cur.game) + '" data-dl-name="' + escHtml(cur.game_name) +
           (c.manual ? '" data-manual="1' : '');
+      /* 2026-11-26 用户裁决：单游戏月报删掉「悬停后显示的信息」（data-tip），
+         但保留网格本身的悬停变化效果（editable 的缩放/圆角）。长按补录不变。 */
       html += '<div class="mc-day g' + cls + (row.is_today ? ' today' : '') +
         (editable ? ' editable' : '') +
         (editable ? gameAttrs + '" data-dl-date="' + escHtml(row.date) + '" data-dl-state="' + stateAttr : '') +
-        '" data-tip="' + escHtml(row.label + '｜' + tip2) + '"><span>' + Number(String(row.date).slice(-2)) + '</span></div>';
+        '"><span>' + Number(String(row.date).slice(-2)) + '</span></div>';
     });
     for (let i = lead + d.days.length; i % 7 !== 0; i++) html += '<div class="mc-day blank"></div>';
     html += '</div>';
@@ -5084,13 +5484,10 @@ function renderMonthModal(d){
     body = '<div class="month-scroll">' + html + '</div>' +
       '<div class="month-stats">' + escHtml(sum) + '</div>';
   } else {
-    /* 总表：GitHub 贡献图范式 —— 周一~周日 7 列按周分行，
-       颜色深浅 = 当日完成委托的游戏数，悬浮给出当天逐游戏明细 */
+    /* 总表：GitHub 贡献图范式（2026-11-27 #11 改为格子写游戏完成数 X/Y，去颜色深浅）。
+       显示即实际；自定义提醒不进数字（明细弹窗可看）。 */
     const wdMap = { '周一': 0, '周二': 1, '周三': 2, '周四': 3, '周五': 4, '周六': 5, '周日': 6 };
     const lead = wdMap[d.days[0].weekday] || 0;
-    const total = d.games.length || 1;
-    /* 段数随监控数量伸缩（上限 8 档色梯）：监控 8 款 = 8 段、关到 3 款 = 3 段 */
-    const levels = Math.min(8, Math.max(1, total));
     let html = '<div class="mc-grid">';
     ['一', '二', '三', '四', '五', '六', '日'].forEach(function(w){
       html += '<div class="mc-wd">' + w + '</div>';
@@ -5101,28 +5498,18 @@ function renderMonthModal(d){
         html += '<div class="mc-day future" title="还没到"></div>';
         return;
       }
-      let done = 0;
-      const parts = d.games.map(function(g){
-        const c = (row.games || {})[g.game] || {};
-        if (c.known && c.finished) done += 1;
-        return g.game_name + ' ' + monthGameMark(c, row);
-      });
-      /* 档位 = 完成数本身（段数 = 监控数量，上限 8 档色梯）：
-         2026-11-09 用户裁决——图例要能直接看到 8 段 */
-      const lv = Math.min(done, levels);
-      const tip = '完成 ' + done + '/' + total + '｜' + parts.join(' · ') + '｜长按补录';
-      html += '<div class="mc-day mc-open mc-l' + lv + (row.is_today ? ' today' : '') +
+      const b = monthDone(d.games, row.games || {});
+      const done = b.done, total = b.total;
+      const tip = '完成 ' + done + '/' + total + '｜长按补录';
+      html += '<div class="mc-day mc-open' + (row.is_today ? ' today' : '') +
         '" data-mc-date="' + escHtml(row.date) +
-        '" data-tip="' + escHtml(row.label + '｜' + tip) + '"><span>' + Number(String(row.date).slice(-2)) + '</span></div>';
+        '" data-tip="' + escHtml(tip) + '"><span>' + Number(String(row.date).slice(-2)) +
+        '</span><em>' + done + '/' + total + '</em></div>';
     });
     for (let i = lead + d.days.length; i % 7 !== 0; i++) html += '<div class="mc-day blank"></div>';
     html += '</div>';
-    let legendCells = '';
-    for (let i = 0; i <= levels; i++) {
-      legendCells += '<span class="mc-legend-cell mc-l' + i + '"></span>';
-    }
     body = '<div class="month-scroll">' + html + '</div>' +
-      '<div class="mc-legend">少' + legendCells + '多</div>';
+      '<div class="hint">日期下方数字 = 当天完成的游戏数 / 游戏总数</div>';
   }
   document.getElementById('month-body').innerHTML = body;
 }
@@ -5230,101 +5617,6 @@ if (groupBtn) {
   });
 }
 
-/* ========================= 推送预览 ========================= */
-/* 文案与手机实发同源：标题/正文一律来自 GET /api/push_preview
-   （后端 core/analyzer.py 的 to_push_payload 同一条组装路径），
-   前端只渲染、绝不自拼 —— tests/rl_test_push_preview.py 守卫这条纪律。 */
-function renderPushPreview(j){
-  const titleEl = document.getElementById('pv-title');
-  const bodyEl = document.getElementById('pv-body');
-  const chEl = document.getElementById('pv-channel');
-  if (!titleEl || !bodyEl) return;
-
-  /* 徽章=服务端单源（2026-11-18 用户实证）：旧读法取勾选框 DOM 状态——
-     保存后不刷新、开页与 renderPush 时序竞争，把已停用的 Server酱 也列上。
-     现与实发同源：后端按 channels 成员且 key 在位给出列表，前端只渲染。 */
-  const ids = (j && j.channels) || [];
-  const channels = ids.map(function(n){ return PUSH_LABELS[n] || n; });
-  if (chEl) chEl.textContent = channels.length
-    ? ('推送到 ' + channels.join(' + ')) : '未启用推送渠道';
-
-  titleEl.textContent = (j && j.title) || '';
-  bodyEl.textContent = (j && j.body) || '';
-}
-
-function loadPushPreview(){
-  fetch('/api/push_preview').then(function(r){ return r.json(); })
-    .then(renderPushPreview)
-    .catch(function(){
-      const t = document.getElementById('pv-title');
-      if (t) t.textContent = '预览暂不可用';
-      const b = document.getElementById('pv-body');
-      if (b) b.textContent = '读取推送预览失败，请稍后重试。';
-    });
-}
-
-/* ========================= 今日巡检动态 ========================= */
-function renderRunLog(h){
-  const box = document.getElementById('run-log');
-  if (!box) return;
-  const days = (h && h.days) || [];
-  const nameOf = {};
-  ((h && h.games) || []).forEach(function(g){ nameOf[g.game] = g.game_name || g.game; });
-  const tracked = (h && h.tracked) || [];
-  const rows = days.filter(function(row){
-    const cells = row.games || {};
-    return Object.keys(cells).some(function(k){ return cells[k] && cells[k].known; });
-  }).slice(-14).reverse();
-
-  if (!rows.length) {
-    box.innerHTML = '<div class="emptybox">还没有巡检记录，等第一次定时检查跑完后这里会有动态。</div>';
-    return;
-  }
-  /* 三列时间轴：时间列 / 节点列 / 内容列；节点色 = 本次检查整体状态
-     绿 = 参与检查的游戏全部完成 · 琥珀 = 仍有未完成 · 灰 = 无有效记录 */
-  box.innerHTML = '<div class="tl">' + rows.map(function(row){
-    const cells = row.games || {};
-    const done = [], miss = [];
-    let lastTime = '';
-    tracked.forEach(function(gid){
-      const c = cells[gid];
-      if (!c || !c.known) return;
-      if (c.last && c.last > lastTime) lastTime = c.last;
-      if (c.finished) done.push(nameOf[gid] || gid);
-      else miss.push(nameOf[gid] || gid);
-    });
-    const state = (!done.length && !miss.length) ? 'none' : (miss.length ? 'warn' : 'ok');
-    const sumText = state === 'none' ? '无有效记录'
-      : (miss.length ? miss.length + ' 款未完成' : '全部完成');
-    const detail = miss.length
-      ? '<div class="tl-desc">未完成：' + escHtml(miss.join('、')) + '</div>'
-      : (done.length ? '<div class="tl-desc">已完成：' + escHtml(done.join('、')) + '</div>' : '');
-    const when = lastTime ? '<span class="tl-when">' + escHtml(lastTime) + '</span>' : '';
-    return '<div class="tl-item" data-state="' + state + '">' +
-      '<div class="tl-time"><b>' + escHtml(row.label || '') + '</b>' +
-        escHtml((row.weekday || '') + (row.is_today ? ' · 今天' : '')) + '</div>' +
-      '<div class="tl-node"></div>' +
-      '<div class="tl-body">' +
-        '<div class="tl-title"><span class="tl-sum' +
-          (miss.length ? ' warn' : '') + '">' + escHtml(sumText) + '</span>' + when + '</div>' +
-        detail +
-      '</div>' +
-      '</div>';
-  }).join('') + '</div>';
-}
-
-function loadRunLog(){
-  fetch('/api/history?days=7').then(function(r){ return r.json(); })
-    .then(renderRunLog)
-    .catch(function(){
-      const box = document.getElementById('run-log');
-      if (box) box.innerHTML = '<div class="emptybox">读取巡检记录失败，请点「刷新」重试。</div>';
-    });
-}
-
-document.getElementById('btn-log-refresh')
-  .addEventListener('click', loadRunLog);
-
 /* ========================= 全局 Tooltip ========================= */
 const tipBox = document.createElement('div');
 tipBox.id = 'tip';
@@ -5381,6 +5673,7 @@ if (kpiToggle && kpiBarEl) {
     kpiBarEl.classList.toggle('compact', kpiCompact);
     kpiToggle.setAttribute('aria-expanded', String(!kpiCompact));
     kpiToggle.textContent = kpiCompact ? '展开' : '收起';
+    kpiToggle.setAttribute('data-tip', kpiCompact ? '展开顶部摘要' : '收起顶部摘要');
   });
 }
 
@@ -5475,83 +5768,6 @@ function renderKpiToday(h){
 
 /* 凭证健康的顶部 KPI 卡已删（2026-11-16 四卡减两卡）：绑定数摘要由账号页
    凭证健康抽屉 renderCredHealth 继续承担，此处不再有第二份写入。 */
-
-/* =========================== 心跳：已运行 + 下次巡查 ===========================
-   全局唯一的 heartbeatTimer（30 秒一拍），「已运行」和「下次巡查」都从这里刷。
-   计算一律 target - Date.now()：起点只认 Python 端给的数据（pid 文件 started_at /
-   config 的巡查时刻），严禁拿页面打开时刻之类伪造守护进程的数据。 */
-let heartbeatTimer = null;
-const PAGE_BOOT = Date.now();   // 仅用于「本次会话」兜底显示，与守护进程数据无关
-const hbState = { running: false, startedAtRaw: '', startedAt: null, times: [] };
-
-function parseStamp(text){
-  const m = String(text || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
-  return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) : null;
-}
-
-function fmtUptime(ms){
-  const min = Math.floor(ms / 60000);
-  if (min < 1) return '不到 1 分钟';
-  const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
-  if (d > 0) return d + ' 天 ' + h + ' 小时';
-  if (h > 0) return h + ' 小时 ' + m + ' 分';
-  return m + ' 分钟';
-}
-
-/* 最近的下一个巡查点：每次 tick 都重算；已过今日时刻自动指向明日同一时刻，
-   返回值永远晚于 now（归零后下一拍自动切到下一个点，永不出现负数） */
-function computeNextRun(now){
-  let best = null;
-  hbState.times.forEach(function(t){
-    const m = String(t).trim().match(/^(\d{1,2}):(\d{1,2})$/);
-    if (!m) return;
-    const cand = new Date(now.getFullYear(), now.getMonth(), now.getDate(), +m[1], +m[2]);
-    if (cand.getTime() <= now.getTime()) cand.setDate(cand.getDate() + 1);
-    if (!best || cand.getTime() < best.getTime()) best = cand;
-  });
-  return best;
-}
-
-function renderUptime(){
-  const el = document.getElementById('d-since');
-  if (!el) return;
-  if (!hbState.running) { el.textContent = '-'; el.title = ''; return; }
-  if (hbState.startedAt) {
-    /* 状态条本身已有「运行」标签，这里只给时长，不再重复「已运行」 */
-    el.textContent = fmtUptime(Date.now() - hbState.startedAt.getTime());
-    el.title = '启动于 ' + hbState.startedAtRaw;
-  } else {
-    /* started_at 拿不到（老版 pid 文件只有 pid）：老实标注是控制台会话时长 */
-    el.textContent = fmtUptime(Date.now() - PAGE_BOOT) + '（会话）';
-    el.title = '守护进程未上报启动时间，此处显示本控制台页面的打开时长';
-  }
-}
-
-function renderNextRun(){
-  /* 2026-11-16 四卡减两卡：顶部「下次巡查」卡删除，唯一落点是定时页状态条
-     #d-next（原先 loadSchedule 也写它=双写者，已拆除，此处是唯一写者）。
-     格式：运行中 = 'HH:MM · N 小时 N 分后'；已暂停 = '已暂停'；无时间点 = '—' */
-  const el = document.getElementById('d-next');
-  if (!el) return;
-  if (!hbState.running) { el.textContent = '已暂停'; return; }
-  const next = computeNextRun(new Date());
-  if (!next) { el.textContent = '—'; return; }
-  const pad = function(n){ return (n < 10 ? '0' : '') + n; };
-  const min = Math.round(Math.max(0, next.getTime() - Date.now()) / 60000);
-  const h = Math.floor(min / 60), m = min % 60;
-  const rel = min === 0 ? '即将执行'
-    : (h > 0 ? h + ' 小时 ' + m + ' 分后' : m + ' 分钟后');
-  el.textContent = pad(next.getHours()) + ':' + pad(next.getMinutes()) + ' · ' + rel;
-}
-
-function tickHeartbeat(){ renderUptime(); renderNextRun(); }
-
-function startHeartbeat(){
-  if (!heartbeatTimer) heartbeatTimer = setInterval(tickHeartbeat, 30000);
-}
-function stopHeartbeat(){
-  if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
-}
 
 /* 体力临满：最近一次「信息查询」结果里 ≥85% 的游戏数 */
 function renderKpiResin(d){
@@ -5941,3 +6157,64 @@ function kuroSaveToken(){
     })
     .catch(function(){ btn.disabled = false; kuroTokenStatus('无法连接本地服务', 'err'); });
 }
+
+/* ========================= 手机连接（M1） ========================= */
+function loadMobile(){
+  fetch('/api/mobile/status').then(function(r){ return r.json(); })
+    .then(function(d){
+      const box = document.getElementById('mobile-toggle');
+      const state = document.getElementById('mobile-state');
+      if (box) box.checked = !!(d && d.enabled);
+      if (state) state.textContent = (d && d.enabled) ? '已开启' : '未开启';
+      if (d && d.enabled) loadMobileCode();
+    })
+    .catch(function(){ /* 主控制台在则必有此端点，失败就保持默认关 */ });
+}
+
+var _mobileCodeTimer = null;
+function loadMobileCode(){
+  fetch('/api/mobile/pair-qr').then(function(r){ return r.json(); })
+    .then(function(d){
+      const box = document.getElementById('mobile-code');
+      if (box && d && d.ok && d.code) box.textContent = d.code;
+      const ipBox = document.getElementById('mobile-ip');
+      if (ipBox && d && d.ip) ipBox.textContent = d.ip;
+    })
+    .catch(function(){ /* 配对码拉取失败不打扰，开关仍在 */ });
+  // 码 60 秒过期，提前 10 秒换一个，用户看到的始终是当前有效码。
+  if (_mobileCodeTimer) clearInterval(_mobileCodeTimer);
+  _mobileCodeTimer = setInterval(function(){
+    const card = document.getElementById('mobile-card');
+    if (!card || !card.open) { clearInterval(_mobileCodeTimer); _mobileCodeTimer = null; return; }
+    loadMobileCode();
+  }, 50000);
+}
+
+(function bindMobileToggle(){
+  const box = document.getElementById('mobile-toggle');
+  const label = document.getElementById('mobile-toggle-label');
+  const card = document.getElementById('mobile-card');
+  if (!box) return;
+  // 开关在 <summary> 内，点它会冒泡触发 details 开合——拦掉点击冒泡，
+  // 让"开/关"和"展开/收起抽屉"互不干扰。
+  if (label) {
+    label.addEventListener('click', function(e){ e.stopPropagation(); });
+    label.addEventListener('keydown', function(e){ e.stopPropagation(); });
+  }
+  box.addEventListener('change', function(){
+    const state = document.getElementById('mobile-state');
+    box.disabled = true;
+    postJSON('/api/mobile/toggle', { enable: box.checked })
+      .then(function(d){
+        box.disabled = false;
+        if (!d || !d.ok) { box.checked = !box.checked; toast((d && d.message) || '切换失败'); return; }
+        if (state) state.textContent = box.checked ? '已开启' : '未开启';
+        if (box.checked && card && card.open) loadMobileCode();
+      })
+      .catch(function(){ box.disabled = false; box.checked = !box.checked; toast('无法连接本地服务'); });
+  });
+  // 展开抽屉时才拉码（收起态不请求，码放那儿也会过期）。
+  if (card) card.addEventListener('toggle', function(){
+    if (card.open && box.checked) loadMobileCode();
+  });
+})();

@@ -131,6 +131,9 @@ namespace HopOn
                 if (_startMinimized) Hide(); else Show();
                 Log("壳启动 pid=" + Process.GetCurrentProcess().Id + (_startMinimized ? "（--tray 自启）" : ""));
 
+                // 上次更新覆盖中断 → 本壳退出、更新器续 apply、拉起新壳
+                if (TryResumeStagedUpdate()) return;
+
                 int port = PickPortWithOverride();
                 if (port < 0)
                 {
@@ -142,12 +145,37 @@ namespace HopOn
                 _url = "http://127.0.0.1:" + port + "/";
                 _port = port;
 
-                if (IsHopOnAlive(port))
+                bool engineAlive = IsHopOnAlive(port);
+                if (engineAlive)
                 {
                     _engine = null;
                     Log("端口 " + port + " 检测到 HopOn 实例 → 直接复用，不重复拉起");
                 }
+
+                // 页面先出来（对标 Electron「页面先出、数据后填」）：UI 走 engine\ui 直接读盘，
+                // 不依赖 Python HTTP，先把 WebView2 初始化 + 拦截器注册 + Navigate 做完，
+                // 让骨架立刻显示；引擎就绪最多要 20 秒，不该挡在页面显示前面。
+                // 这期间前端 fetch('/api/*') 会拿到 502「引擎不可达」，都有 catch 兜底，
+                // 引擎起来后各自的轮询/重试会自动填上数据。
+                Directory.CreateDirectory(Path.Combine(Root, "logs", "webview2"));
+                var env = await CoreWebView2Environment.CreateAsync(
+                    userDataFolder: Path.Combine(Root, "logs", "webview2"));
+                await _web.EnsureCoreWebView2Async(env);
+
+                // 前端 fetch('/api/...') 与图标 /static/... 由本进程拦截代转，JS 一行不改。
+                if (TryMapUiFolder())
+                {
+                    _web.CoreWebView2.Navigate("https://" + UiHost + "/index.html");
+                    Log("壳加载 https://" + UiHost + "/index.html（engine\\ui 页面接管，不走本地 HTTP）");
+                }
                 else
+                {
+                    _web.CoreWebView2.Navigate(_url);
+                    Log("壳加载 " + _url + "（页面接管不可用，回退本地 HTTP）");
+                }
+
+                // 页面已在显示，再在后台确保引擎/守护就绪；不阻塞 UI 首帧。
+                if (!engineAlive)
                 {
                     Log("端口 " + port + " 无 HopOn 实例 → 静默拉起引擎（pythonw，无黑框）");
                     StartEngine(port);
@@ -161,30 +189,8 @@ namespace HopOn
                     }
                     Log("引擎就绪 pid=" + (_engine == null ? "?" : _engine.Id.ToString()) + "，端口 " + port);
                 }
-
-                // 冷启动兜底：daemon 唯一入口是页面按钮（发行版无 start.bat）；fire-and-forget 防 6 秒白屏。
                 _ = Task.Run(() => EnsureDaemon(port));
-                RefreshTraySummary();   // 托盘摘要首拉（引擎未就绪时静默失败，30s 后定时器补拉）
-
-                Directory.CreateDirectory(Path.Combine(Root, "logs", "webview2"));
-                var env = await CoreWebView2Environment.CreateAsync(
-                    userDataFolder: Path.Combine(Root, "logs", "webview2"));
-                await _web.EnsureCoreWebView2Async(env);
-
-                // UI 走虚拟主机映射：index.html / app.js / style.css 由 WebView2 直接读 engine\ui，
-                // 页面不再依赖 Python 的本地 HTTP 服务——引擎还没起完也能先把界面画出来，
-                // 不占端口、不受系统代理影响，顺手把 /favicon.ico 的 404 也免了。
-                // 前端 fetch('/api/...') 与图标 /static/... 由本进程拦截代转，JS 一行不改。
-                if (TryMapUiFolder())
-                {
-                    _web.CoreWebView2.Navigate("https://" + UiHost + "/index.html");
-                    Log("壳加载 https://" + UiHost + "/index.html（engine\\ui 页面接管，不走本地 HTTP）");
-                }
-                else
-                {
-                    _web.CoreWebView2.Navigate(_url);
-                    Log("壳加载 " + _url + "（页面接管不可用，回退本地 HTTP）");
-                }
+                RefreshTraySummary();   // 托盘摘要（引擎刚起可能未就绪，30s 后定时器补拉）
             }
             catch (Exception ex)
             {
@@ -428,76 +434,73 @@ namespace HopOn
                 string reason = "Bad Gateway";
                 byte[] body = Encoding.UTF8.GetBytes("{\"ok\":false,\"message\":\"引擎不可达\"}");
                 string ctype = "application/json; charset=utf-8";
-                try
+                // 连接类失败重试 2 次（2026-11-22 朋友机「点了没反应」取证：
+                // 引擎巡检期响应瞬时变慢，转发单次放弃加重感知）；
+                // 引擎已应答（任何 HTTP 码）不重试。
+                for (int attempt = 1; attempt <= 3; attempt++)
                 {
-                    // 连接类失败重试 2 次（2026-11-22 朋友机「点了没反应」取证：
-                    // 引擎巡检期间响应瞬时变慢，转发单次放弃加重感知）；
-                    // 引擎已应答（任何 HTTP 码）不重试。
-                    for (int attempt = 1; attempt <= 3; attempt++)
+                    code = 502;
+                    reason = "Bad Gateway";
+                    body = Encoding.UTF8.GetBytes("{\"ok\":false,\"message\":\"引擎不可达\"}");
+                    ctype = "application/json; charset=utf-8";
+                    bool answered = false;
+                    try
                     {
-                        code = 502;
-                        reason = "Bad Gateway";
-                        body = Encoding.UTF8.GetBytes("{\"ok\":false,\"message\":\"引擎不可达\"}");
-                        ctype = "application/json; charset=utf-8";
-                        bool answered = false;
-                        try
+                        var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + pathAndQuery);
+                        req.Method = method;
+                        req.Proxy = null;
+                        req.Timeout = 30000;
+                        req.ReadWriteTimeout = 30000;
+                        req.KeepAlive = false;
+                        req.Accept = "application/json";
+                        if (reqBody != null && reqBody.Length > 0)
                         {
-                            var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + pathAndQuery);
-                            req.Method = method;
-                            req.Proxy = null;
-                            req.Timeout = 30000;
-                            req.ReadWriteTimeout = 30000;
-                            req.KeepAlive = false;
-                            req.Accept = "application/json";
-                            if (reqBody != null && reqBody.Length > 0)
-                            {
-                                req.ContentType = string.IsNullOrEmpty(reqType) ? "application/json" : reqType;
-                                req.ContentLength = reqBody.Length;
-                                using (var rs = req.GetRequestStream()) rs.Write(reqBody, 0, reqBody.Length);
-                            }
-                            using (var resp = (HttpWebResponse)req.GetResponse())
-                            {
-                                code = (int)resp.StatusCode;
-                                reason = resp.StatusDescription;
-                                if (!string.IsNullOrEmpty(resp.ContentType)) ctype = resp.ContentType;
-                                using (var rs = resp.GetResponseStream())
-                                using (var ms = new MemoryStream())
-                                {
-                                    if (rs != null) rs.CopyTo(ms);
-                                    body = ms.ToArray();
-                                }
-                            }
-                            answered = true;
+                            req.ContentType = string.IsNullOrEmpty(reqType) ? "application/json" : reqType;
+                            req.ContentLength = reqBody.Length;
+                            using (var rs = req.GetRequestStream()) rs.Write(reqBody, 0, reqBody.Length);
                         }
-                        catch (WebException wex)
+                        using (var resp = (HttpWebResponse)req.GetResponse())
                         {
-                            var hr = wex.Response as HttpWebResponse;
-                            if (hr != null)
+                            code = (int)resp.StatusCode;
+                            reason = resp.StatusDescription;
+                            if (!string.IsNullOrEmpty(resp.ContentType)) ctype = resp.ContentType;
+                            using (var rs = resp.GetResponseStream())
+                            using (var ms = new MemoryStream())
                             {
-                                code = (int)hr.StatusCode;
-                                reason = hr.StatusDescription;
-                                if (!string.IsNullOrEmpty(hr.ContentType)) ctype = hr.ContentType;
-                                using (var rs = hr.GetResponseStream())
-                                using (var ms = new MemoryStream())
-                                {
-                                    if (rs != null) rs.CopyTo(ms);
-                                    body = ms.ToArray();
-                                }
-                                hr.Dispose();
-                                answered = true;   // 引擎已应答（HTTP 错误码）→ 不重试
-                            }
-                            else
-                            {
-                                Log("转发 " + pathAndQuery + " 失败（第 " + attempt + "/3 次）：" + wex.Message);
+                                if (rs != null) rs.CopyTo(ms);
+                                body = ms.ToArray();
                             }
                         }
-                        catch (Exception ex)
-                        {
-                            Log("转发 " + pathAndQuery + " 异常：" + ex.Message);
-                        }
-                        if (answered || attempt >= 3) break;
-                        Thread.Sleep(400 * attempt);
+                        answered = true;
                     }
+                    catch (WebException wex)
+                    {
+                        var hr = wex.Response as HttpWebResponse;
+                        if (hr != null)
+                        {
+                            code = (int)hr.StatusCode;
+                            reason = hr.StatusDescription;
+                            if (!string.IsNullOrEmpty(hr.ContentType)) ctype = hr.ContentType;
+                            using (var rs = hr.GetResponseStream())
+                            using (var ms = new MemoryStream())
+                            {
+                                if (rs != null) rs.CopyTo(ms);
+                                body = ms.ToArray();
+                            }
+                            hr.Dispose();
+                            answered = true;   // 引擎已应答（HTTP 错误码）→ 不重试
+                        }
+                        else
+                        {
+                            Log("转发 " + pathAndQuery + " 失败（第 " + attempt + "/3 次）：" + wex.Message);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("转发 " + pathAndQuery + " 异常（第 " + attempt + "/3 次）：" + ex.Message);
+                    }
+                    if (answered || attempt >= 3) break;
+                    Thread.Sleep(400 * attempt);
                 }
 
                 try
@@ -573,6 +576,119 @@ namespace HopOn
 
         private int _engineRestartFails = 0;
 
+        /// <summary>读权威状态文件 .update\pending.json 的 phase 字段
+        /// （2026-11-23 单源重做：不再只看文件存在性）。net48 无 JSON 库，
+        /// 用极简字符串提取（字段是扁平 JSON 的 "phase":"..."）。
+        /// phase=staged→待应用；phase=applying→更新器接管中；phase=done→无待办。</summary>
+        private static string UpdatePhase()
+        {
+            try
+            {
+                string p = Path.Combine(Root, ".update", "pending.json");
+                if (!File.Exists(p)) return "";
+                string json = File.ReadAllText(p);
+                int i = json.IndexOf("\"phase\"", StringComparison.Ordinal);
+                if (i < 0) return "";
+                int c = json.IndexOf(':', i + 7);
+                if (c < 0) return "";
+                int a = json.IndexOf('"', c + 1);
+                int b = a < 0 ? -1 : json.IndexOf('"', a + 1);
+                return (a >= 0 && b > a) ? json.Substring(a + 1, b - a - 1) : "";
+            }
+            catch { return ""; }
+        }
+
+        private bool UpdatePending()
+        {
+            string phase = UpdatePhase();
+            return phase == "staged" || phase == "applying";
+        }
+
+        /// <summary>HopOnUpdater.exe 是否正在运行（按可执行路径精确匹配，
+        /// 不按进程名——防别的目录同名 exe 误判；访问失败跳过该进程）。
+        /// pending 只说明「有更新待应用」，Updater 在跑才说明「正被接管」：
+        /// 2026-11-22 自审修正——staged 后用户未点安装时引擎意外死亡，
+        /// 若只看 pending 壳会放弃拉起而 Updater 永远不来 → 全家躺尸。</summary>
+        private static bool UpdaterRunning()
+        {
+            try
+            {
+                string self = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "HopOnUpdater.exe");
+                foreach (Process p in Process.GetProcessesByName("HopOnUpdater"))
+                {
+                    try
+                    {
+                        string path = null;
+                        try { path = p.MainModule.FileName; } catch { }
+                        if (!string.IsNullOrEmpty(path) &&
+                            string.Equals(path, self, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                    finally { try { p.Dispose(); } catch { } }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>staging 是否已含可执行新版（与 HopOnUpdater 同判据）：
+        /// staging\HopOn.exe 或 staging\<唯一子目录>\HopOn.exe。</summary>
+        private static bool StagingHasExe(string staging)
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(staging, "HopOn.exe"))) return true;
+                string[] entries = Directory.GetFileSystemEntries(staging);
+                return entries.Length == 1 && Directory.Exists(entries[0])
+                    && File.Exists(Path.Combine(entries[0], "HopOn.exe"));
+            }
+            catch { return false; }
+        }
+
+        /// <summary>壳启动续 apply（2026-11-22 staged 改造；Firefox「重启时
+        /// 继续应用已暂存更新」同款）：pending 在场且 staging 完整 = 上次
+        /// 覆盖中断。清 pending → spawn HopOnUpdater（--pid=本壳，等本壳
+        /// 退出后纯覆盖）→ 本壳退出。Updater 成功后拉起新壳。staging/
+        /// 更新器不就绪则清 pending 正常启动——续跑绝不堵启动。</summary>
+        private bool TryResumeStagedUpdate()
+        {
+            try
+            {
+                string pending = Path.Combine(Root, ".update", "pending.json");
+                // 单源：只有 phase=staged（待应用）才续跑；phase=applying
+                // 说明更新器已在接管，phase=done 说明已完成——都不续。
+                if (UpdatePhase() != "staged") return false;
+                if (UpdaterRunning())
+                    return false;   // 另一实例的更新器正在接管，本壳不抢
+                string staging = Path.Combine(Root, ".update", "staging");
+                string updater = Path.Combine(Root, "HopOnUpdater.exe");
+                if (!StagingHasExe(staging) || !File.Exists(updater))
+                {
+                    Log("发现 pending.json 但 staging/更新器不就绪 → 清 pending 正常启动");
+                    try { File.Delete(pending); } catch { }
+                    return false;
+                }
+                Log("检测到未完成的暂存更新 → 本壳退出，由更新器继续应用");
+                try { File.Delete(pending); } catch { }   // 先清：防本壳异常退出后下次重复续跑
+                Process.Start(new ProcessStartInfo(updater)
+                {
+                    Arguments = "--pid " + Process.GetCurrentProcess().Id +
+                                " --root \"" + Root.TrimEnd(Path.DirectorySeparatorChar) + "\"" +
+                                " --staged --restart",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                });
+                _reallyExit = true;
+                Close();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log("续 apply 检查异常（忽略，正常启动）：" + ex.Message);
+                return false;
+            }
+        }
+
         /// <summary>引擎意外退出（崩溃/被外部杀）→ 自动重启拉起。
         /// 主动退出（ReallyExit 的 Kill）走 _reallyExit 不触发重启；
         /// 连续 3 次重启失败停止自动拉起，防「起不来→退出→再起」死循环；
@@ -580,13 +696,38 @@ namespace HopOn
         private void Engine_Exited(object sender, EventArgs e)
         {
             if (_reallyExit) return;
+            if (UpdatePending() && UpdaterRunning())
+            {
+                // 2026-11-22 staged 改造：pending+Updater 活着 = 更新链正在
+                // 接管（引擎 install 自杀 → Updater 覆盖 → 拉起新版）。此时
+                // 拉旧引擎会与覆盖竞态，随后被 Updater 清场强杀——脏日志+白拉起。
+                // 2026-11-23 跨链推演 D8：**本壳必须退出**——rename 化后覆盖
+                // 运行中的 HopOn.exe 让位成功，不再触发 KillProcessesUnder，
+                // 旧壳若不退就会与 StartShell 拉起的新壳并存（双窗双托盘，
+                // 黑幕页面永不消失）。业界标准（Firefox/VS Code/微信）：apply
+                // 发生在应用完全退出之后——壳退出，Updater 独占 root，装完
+                // StartShell 拉新版窗口回来。Updter 失败时回滚已还原旧版，
+                // 用户手动启动即可（与旧链装失败一致）。
+                Log("引擎退出且更新待应用 + 更新器在跑 → 本壳退出让位（apply 需独占 root）");
+                _reallyExit = true;
+                try
+                {
+                    // Process.Exited 在线程池线程触发——Close 是 UI 操作，必须
+                    // 封送回 UI 线程（逐行审 D9：直接调用跨线程崩溃）
+                    BeginInvoke((Action)(() => Close()));
+                }
+                catch (ObjectDisposedException) { }   // 壳正在关（D13：句柄失效不炸事件线程）
+                catch (InvalidOperationException) { } // 句柄未创建等极端时序
+                return;
+            }
+            // pending 在场但更新器不在跑（staged 从未触发安装，或上次接管
+            // 已崩）→ 正常拉起引擎：staged 态落盘仍在，用户可继续点安装。
             var dead = sender as Process;
             string exitCode = "";
             try { exitCode = "，退出码=" + dead.ExitCode; } catch { }
             Log("引擎意外退出（pid=" + (dead != null ? dead.Id.ToString() : "?") + exitCode + "）→ 自动重启");
             // 退出码语义（死因分类）：0=正常；0x40010004 等=被 TerminateProcess
-            // 族外部终结（安全软件/人工/脚本）；0xC0000005 等异常码=真崩溃。
-            // 崩溃型的 Python 栈在数据根 logs/crash.log（faulthandler）。
+            // 族外部终结（安全软件/人工/脚本）；0xC0000005 等=真崩溃。
             try
             {
                 if (IsHopOnAlive(_port)) return;   // 端口已有 HopOn 实例在服务 → 无需拉起
