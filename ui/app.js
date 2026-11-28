@@ -3614,6 +3614,7 @@ function renderLive(d){
         '</div>';
     }).join('');
   }
+  /* live-hint-throttled-begin */
   if (hint) {
     /* 被 300 秒统一冷却拦截（2026-11-28 限频护栏）：点「刷新」返回的是旧缓存，
        不拼接查询时间——否则用户体感就是「点了没反应」。只给状态+动作，
@@ -3623,6 +3624,7 @@ function renderLive(d){
       : ('查询时间 ' + (d.generated_at || '-') +
          (d.cached ? (d.stale ? '（历史缓存 · 点「刷新」获取实时）' : '（45 秒内缓存）') : ''));
   }
+  /* live-hint-throttled-end */
   // 实时数据到手后重绘合并概览（游戏卡体力行更新）。
   // 弹窗待确认 / 正在拖动时跳过：否则后台轮询重绘会把待提交的新顺序弹回旧序（reviewer #2）
   const syncOpen = document.getElementById('sync-order-modal') &&
