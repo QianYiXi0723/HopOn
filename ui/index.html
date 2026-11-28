@@ -516,17 +516,6 @@
           <button id="btn-add-time" class="btn">添加</button>
         </div>
       </div>
-      <div class="daemon-bar">
-        <span class="daemon-title"><i class="dot" id="d-dot"></i><svg class="ico"><use href="#i-shield"/></svg> 守护进程<span class="q" data-tip="后台定时检查各游戏并推送提醒，关掉网页也照常运行；右侧开关只管本次运行，不影响开机自启"></span></span>
-        <span class="badge" id="d-state" title="">运行中</span>
-        <span class="daemon-kv"><span>下次</span><b id="d-next">-</b></span>
-        <span class="daemon-kv"><span>最近</span><b id="d-last">-</b></span>
-        <span class="daemon-kv daemon-kv--opt"><span>运行</span><b id="d-since">-</b></span>
-        <span class="daemon-kv"><span>参与检查</span><b id="d-games">-</b></span>
-        <span class="daemon-kv"><span title="守护进程每 30 秒汇报一次运行状态；超过 2 分钟没汇报会显示为未运行">最后活跃</span><b id="d-heart">-</b></span>
-        <span class="spacer"></span>
-        <label class="toggle" title="启动/停止守护进程（拨到关=停止本次运行，开机自启设置不变）"><input type="checkbox" id="daemon-toggle"><i></i></label>
-      </div>
     </section>
 
     <!-- B 卡：规则列表（三段式行，列表限宽 720px，卡体内滚动） -->
@@ -721,6 +710,21 @@
               </div>
             </div>
           </details>
+
+          <!-- 守护进程：与其他设置项同构的 flat 单行（2026-11-28 用户拍板）。
+               只保留开关，状态数字（下次/最近/运行/参与/活跃）一律不展示。 -->
+          <div class="set-item set-item--flat" id="acc-daemon">
+            <div class="set-head">
+              <span class="set-lead"><i class="set-ico"><svg class="ico"><use href="#i-shield"/></svg></i>
+                <span class="set-txt"><b>守护进程
+                  <span class="q" data-tip="守护进程在后台维持定时检查与推送，关掉窗口也照常运行；开关只管本次运行，不影响开机自启"></span></b>
+                </span>
+              </span>
+              <span class="set-end">
+                <label class="toggle"><input type="checkbox" id="daemon-toggle"><i></i></label>
+              </span>
+            </div>
+          </div>
 
           <div class="set-item set-item--flat" id="acc-autostart">
             <div class="set-head">

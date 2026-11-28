@@ -1553,41 +1553,12 @@ function rlRenderHeld(){
   }
   return Date.now() < rlDropGraceUntil;
 }
+/* 守护进程：设置页 flat 单行只留开关（2026-11-28 用户拍板），
+   状态数字（下次/最近/运行/参与/活跃）与其心跳渲染整套移除。 */
 function renderDaemon(st){
-  const dot = document.getElementById('d-dot');
-  const badge = document.getElementById('d-state');
   const running = !!st.running;
-  /* 心跳点两态：绿点呼吸 = 运行，灰点静止 = 停止（底色交给 .dot/.dot.on，不再写内联） */
-  dot.className = 'dot' + (running ? ' on' : '');
-  badge.textContent = running ? '运行中' : '已停止';
-  badge.className = 'badge' + (running ? '' : ' err');
-
-  hbState.running = running;
-  hbState.startedAtRaw = String(st.started_at || '');
-  hbState.startedAt = parseStamp(hbState.startedAtRaw);
-  hbState.times = Array.isArray(st.check_times) ? st.check_times.slice() : [];
-
-  /* PID 从行内撤下（对用户无意义），悬浮「运行中」徽章可看——排障入口保留 */
-  badge.title = st.pid ? 'PID ' + st.pid : '';
-  const heart = document.getElementById('d-heart');
-  if (heart) {
-    heart.textContent = (st.heartbeat_age != null)
-      ? Math.round(st.heartbeat_age) + ' 秒前' : '-';
-  }
-
-  const last = st.last_run || {};
-  document.getElementById('d-last').textContent =
-    last.at ? (last.exit === 0 ? '成功' : '退出码 ' + last.exit) + ' · ' + shortStamp(last.at)
-            : '还没跑过';
-  /* 拨杆开关（2026-11-12 用户裁决：启动/停止合一）跟随真实运行态；
-     操作进行中由 daemonBusy 守卫，不让 3s 轮询把拨杆翻走 */
   const dt = document.getElementById('daemon-toggle');
-  if (dt && !daemonBusy) dt.checked = running;
-
-  /* 心跳显示统一入口：按状态起/停 timer，并立即刷新一次
-     （从暂停恢复为运行时马上出数，不等下一个 30 秒 tick） */
-  if (running) startHeartbeat(); else stopHeartbeat();
-  tickHeartbeat();
+  if (dt && !daemonBusy) dt.checked = running;   // 操作中由 daemonBusy 守卫，防轮询翻杆
 }
 
 function shortStamp(text){
@@ -1649,23 +1620,6 @@ function renderSchedule(d, force){
   }
   renderRuler(times);
   document.getElementById('d-count').textContent = times.length + ' 个';
-  /* 「下次巡查」2026-11-16 起只由 renderNextRun（心跳驱动）写 #d-next，
-     这里不再重复写——双写者会在 3s 轮询下互相覆盖造成闪烁 */
-
-  // 参与检查的账号：只给数量，完整清单走 title（来自后端，不写死）
-  const gamesBox = document.getElementById('d-games');
-  if (gamesBox) {
-    const infos = d.accounts_info || [];
-    if (!infos.length) {
-      gamesBox.textContent = '无';
-      gamesBox.title = '还没有启用任何游戏';
-    } else {
-      gamesBox.textContent = infos.length + ' 个';
-      gamesBox.title = infos.map(function(it){
-        return (it.name || it.id) + (it.nickname ? '（' + it.nickname + '）' : '');
-      }).join('\n');
-    }
-  }
 
   renderCatchUp(d);
   renderDaemon(d.daemon || {});
@@ -1983,8 +1937,6 @@ function loadSchedule(){
     .then(renderSchedule)
     .catch(function(){
       /* 持续失败给真状态（3 秒轮询自愈成功后由 renderSchedule 正常回写，不 toast 防刷屏） */
-      const st = document.getElementById('d-state');
-      if (st) { st.textContent = '连接失败'; st.className = 'badge err'; }
       const tn = document.getElementById('today-next');
       if (tn) tn.hidden = true;
     });
@@ -3421,7 +3373,6 @@ async function controlDaemon(action){
   /* 死命令：点停止 = 前端 heartbeatTimer 立刻停 + 后端 /api/daemon/stop 真停进程，
      两件事必须同时发生；若后端失败，finally 的 loadSchedule 会把状态纠回来。
      拨杆开关（2026-11-12 用户裁决）：checked=运行，操作中禁用防 3s 轮询翻杆 */
-  if (action === 'stop') stopHeartbeat();
   try {
     const d = await postJSON('/api/daemon/' + action, {});
     if (d.daemon) renderDaemon(d.daemon);
@@ -5817,83 +5768,6 @@ function renderKpiToday(h){
 
 /* 凭证健康的顶部 KPI 卡已删（2026-11-16 四卡减两卡）：绑定数摘要由账号页
    凭证健康抽屉 renderCredHealth 继续承担，此处不再有第二份写入。 */
-
-/* =========================== 心跳：已运行 + 下次巡查 ===========================
-   全局唯一的 heartbeatTimer（30 秒一拍），「已运行」和「下次巡查」都从这里刷。
-   计算一律 target - Date.now()：起点只认 Python 端给的数据（pid 文件 started_at /
-   config 的巡查时刻），严禁拿页面打开时刻之类伪造守护进程的数据。 */
-let heartbeatTimer = null;
-const PAGE_BOOT = Date.now();   // 仅用于「本次会话」兜底显示，与守护进程数据无关
-const hbState = { running: false, startedAtRaw: '', startedAt: null, times: [] };
-
-function parseStamp(text){
-  const m = String(text || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
-  return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) : null;
-}
-
-function fmtUptime(ms){
-  const min = Math.floor(ms / 60000);
-  if (min < 1) return '不到 1 分钟';
-  const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
-  if (d > 0) return d + ' 天 ' + h + ' 小时';
-  if (h > 0) return h + ' 小时 ' + m + ' 分';
-  return m + ' 分钟';
-}
-
-/* 最近的下一个巡查点：每次 tick 都重算；已过今日时刻自动指向明日同一时刻，
-   返回值永远晚于 now（归零后下一拍自动切到下一个点，永不出现负数） */
-function computeNextRun(now){
-  let best = null;
-  hbState.times.forEach(function(t){
-    const m = String(t).trim().match(/^(\d{1,2}):(\d{1,2})$/);
-    if (!m) return;
-    const cand = new Date(now.getFullYear(), now.getMonth(), now.getDate(), +m[1], +m[2]);
-    if (cand.getTime() <= now.getTime()) cand.setDate(cand.getDate() + 1);
-    if (!best || cand.getTime() < best.getTime()) best = cand;
-  });
-  return best;
-}
-
-function renderUptime(){
-  const el = document.getElementById('d-since');
-  if (!el) return;
-  if (!hbState.running) { el.textContent = '-'; el.title = ''; return; }
-  if (hbState.startedAt) {
-    /* 状态条本身已有「运行」标签，这里只给时长，不再重复「已运行」 */
-    el.textContent = fmtUptime(Date.now() - hbState.startedAt.getTime());
-    el.title = '启动于 ' + hbState.startedAtRaw;
-  } else {
-    /* started_at 拿不到（老版 pid 文件只有 pid）：老实标注是控制台会话时长 */
-    el.textContent = fmtUptime(Date.now() - PAGE_BOOT) + '（会话）';
-    el.title = '守护进程未上报启动时间，此处显示本控制台页面的打开时长';
-  }
-}
-
-function renderNextRun(){
-  /* 2026-11-16 四卡减两卡：顶部「下次巡查」卡删除，唯一落点是定时页状态条
-     #d-next（原先 loadSchedule 也写它=双写者，已拆除，此处是唯一写者）。
-     格式：运行中 = 'HH:MM · N 小时 N 分后'；已暂停 = '已暂停'；无时间点 = '—' */
-  const el = document.getElementById('d-next');
-  if (!el) return;
-  if (!hbState.running) { el.textContent = '已暂停'; return; }
-  const next = computeNextRun(new Date());
-  if (!next) { el.textContent = '—'; return; }
-  const pad = function(n){ return (n < 10 ? '0' : '') + n; };
-  const min = Math.round(Math.max(0, next.getTime() - Date.now()) / 60000);
-  const h = Math.floor(min / 60), m = min % 60;
-  const rel = min === 0 ? '即将执行'
-    : (h > 0 ? h + ' 小时 ' + m + ' 分后' : m + ' 分钟后');
-  el.textContent = pad(next.getHours()) + ':' + pad(next.getMinutes()) + ' · ' + rel;
-}
-
-function tickHeartbeat(){ renderUptime(); renderNextRun(); }
-
-function startHeartbeat(){
-  if (!heartbeatTimer) heartbeatTimer = setInterval(tickHeartbeat, 30000);
-}
-function stopHeartbeat(){
-  if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
-}
 
 /* 体力临满：最近一次「信息查询」结果里 ≥85% 的游戏数 */
 function renderKpiResin(d){

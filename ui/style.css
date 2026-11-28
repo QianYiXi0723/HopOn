@@ -294,14 +294,6 @@
   .badge.ok{color:var(--ok);background:var(--ok-bg)}
   .badge.warn{color:var(--warn);background:rgba(224,160,64,.15)}
   .badge.err{color:var(--err);background:var(--err-bg)}
-  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
-  /* 守护进程心跳点：绿点呼吸（运行）/ 灰点静止（停止）两态；异常检测机制落地前不加第三态 */
-  .dot.on{background:#4ade80;animation:dot-pulse 2s ease-in-out infinite}
-  @keyframes dot-pulse{0%,100%{box-shadow:0 0 0 0 rgba(74,222,128,.4)}50%{box-shadow:0 0 0 5px rgba(74,222,128,0)}}
-  @media (prefers-reduced-motion: reduce){.dot.on{animation:none}}
-  /* 心跳数据等宽字体，数字宽度稳定不跳 */
-  #d-since,#d-heart{font-family:ui-monospace,Consolas,"Courier New",monospace;
-    font-variant-numeric:tabular-nums}
   /* 问号气泡随标题文字垂直居中（2026-11-13 用户裁决：vertical-align:-3px
      的静态补偿在小窗/字体场景下漂移，改 flex 居中一劳永逸） */
   .set-txt b{display:inline-flex;align-items:center;gap:6px}
@@ -651,21 +643,6 @@
      去掉滚动槽，否则标尺/胶囊右侧会永久多出一条 15px 空白、和标题不对齐 */
   #tab-schedule .card--times .card__body{overflow-y:visible}
 
-  /* 守护进程状态条（折进 A 卡底部）：一条紧凑横排，不占独立卡片。
-     2026-11-26 优化 #16：原 gap 8px 太挤 → 行/列间距加大，允许折两行 */
-  .daemon-bar{flex:none;display:flex;align-items:center;gap:12px 22px;flex-wrap:wrap;
-    padding:14px 16px;background:var(--subtle);border-radius:0 0 8px 8px}
-  .daemon-title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;
-    white-space:nowrap}
-  .daemon-kv{display:flex;align-items:center;gap:8px;min-width:0}
-  .daemon-kv > span{font-size:12px;color:var(--muted);white-space:nowrap}
-  .daemon-kv > b{font-weight:500;font-size:12px;font-family:ui-monospace,Consolas,monospace;
-    font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;
-    text-overflow:ellipsis;max-width:170px}
-  .daemon-bar .spacer{flex:1}
-  @media (max-width:760px){
-    .daemon-kv--opt{display:none}
-  }
 
   /* ---------- 今日巡检动态：三列时间轴（时间 / 节点 / 内容） ---------- */
   .tl{display:flex;flex-direction:column;gap:16px;padding:2px 0 4px}
