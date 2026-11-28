@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 logger = logging.getLogger(__name__)
 
-_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # 去掉易混淆 0O1I
+_CODE_ALPHABET = "0123456789"  # 2026-11-28 用户拍板：纯随机六位数字，去字母便于手机输入
 
 #: 当前运行中的网关实例（由 login_ui.serve() 设置，供本机 UI 端点签发配对码）。
 _ACTIVE_GATEWAY = None
@@ -42,7 +42,8 @@ def start_gateway() -> dict:
     if gw is None:
         gw = MobileGatewayServer(
             PairingManager(), port=8766,
-            snapshot_fn=build_snapshot, dailies_fn=build_dailies, checkin_fn=do_checkin)
+            snapshot_fn=build_snapshot, dailies_fn=build_dailies,
+            checkin_fn=do_checkin, activities_fn=build_activities)
         gw.start()
         set_active_gateway(gw)
     if _ACTIVE_DISCOVERY is None:
@@ -127,12 +128,13 @@ class MobileGatewayServer:
     """
 
     def __init__(self, pm: PairingManager, port: int = 8766, *,
-                 snapshot_fn, dailies_fn, checkin_fn) -> None:
+                 snapshot_fn, dailies_fn, checkin_fn, activities_fn=None) -> None:
         self.pm = pm
         self.port = port
         self.snapshot_fn = snapshot_fn
         self.dailies_fn = dailies_fn
         self.checkin_fn = checkin_fn
+        self.activities_fn = activities_fn
         self._httpd = None
         self._thread = None
         outer = self
@@ -181,10 +183,15 @@ class MobileGatewayServer:
                         outer.pm.note_failure(ip)
                         return self._send(401, {"ok": False, "message": "配对码无效或已过期"})
                     return self._send(200, {"ok": True, "token": tok})
-                if u.path in ("/api/mobile/snapshot", "/api/mobile/dailies"):
+                if u.path in ("/api/mobile/snapshot", "/api/mobile/dailies",
+                              "/api/mobile/activities"):
                     if not self._authed():
                         outer.pm.note_failure(ip)
                         return self._send(401, {"ok": False, "message": "未配对"})
+                    if u.path.endswith("activities"):
+                        if outer.activities_fn is None:
+                            return self._send(404, {"ok": False, "message": "not found"})
+                        return self._send(200, outer.activities_fn())
                     fn = outer.snapshot_fn if u.path.endswith("snapshot") else outer.dailies_fn
                     return self._send(200, fn())
                 return self._send(404, {"ok": False, "message": "not found"})
@@ -363,6 +370,53 @@ def build_dailies():
               "times": list(i.get("times") or [])}
              for i in (raw.get("items") or []) if isinstance(i, dict)]
     return {"ok": True, "items": items}
+
+
+def build_activities():
+    """活动日历（2026-11-28 手机端「信息」页）：与 PC /api/activities 同口径。
+
+    复用 core.activities.summary + 未勾选游戏过滤（与 login_ui 的 /api/activities
+    逐字同逻辑，避免两端口径漂移）；只带手机展示需要的字段，不含凭证。
+    """
+    from core import activities
+    from core.config import KNOWN_GAMES
+    from login_ui import _enabled_game_ids, load_raw_config
+    from login_ui import _normalize_alert_days, _normalize_deadline_tiers
+
+    raw_cfg = load_raw_config() or {}
+    app_section = raw_cfg.get("app") or {}
+    days = _normalize_alert_days(app_section.get("activity_alert_days"))
+    tiers = _normalize_deadline_tiers(app_section.get("activity_deadline_tiers"))
+    payload = activities.summary(window_hours=days * 24, tiers=tiers)
+    enabled = set(_enabled_game_ids())
+    items = []
+    for it in (payload.get("items") or []):
+        if it.get("game") not in enabled:
+            continue
+        items.append({
+            "id": str(it.get("id") or ""),
+            "game": str(it.get("game") or ""),
+            "game_name": KNOWN_GAMES.get(it.get("game") or "",
+                                         str(it.get("game_name") or "")),
+            "title": str(it.get("title") or ""),
+            "status": str(it.get("status") or ""),
+            "progress": str(it.get("progress") or ""),
+            "reward": str(it.get("reward") or ""),
+            "end": str(it.get("end") or ""),
+            "hours_left": it.get("hours_left") or 0,
+            "days_left": it.get("days_left") or 0,
+            "group": str(it.get("group") or ""),
+            "ending_soon": bool(it.get("ending_soon")),
+            "not_started": bool(it.get("not_started")),
+        })
+    return {
+        "ok": True,
+        "has_data": bool(payload.get("has_data")),
+        "fetched_at": str(payload.get("fetched_at") or ""),
+        "window_hours": payload.get("window_hours") or 0,
+        "soon_count": len([i for i in items if i.get("ending_soon")]),
+        "items": items,
+    }
 
 
 def do_checkin(item_id: str, date: str):

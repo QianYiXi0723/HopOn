@@ -16,6 +16,15 @@ from unittest.mock import patch
 
 
 class TestPairingManager(unittest.TestCase):
+    def test_code_is_six_random_digits(self):
+        """2026-11-28 用户拍板：验证码改为纯随机六位数字，不再含字母。"""
+        pm = PairingManager(ttl=60)
+        for _ in range(50):
+            code = pm.issue_code()
+            self.assertEqual(len(code), 6, f"应为 6 位：{code!r}")
+            self.assertTrue(code.isdigit(), f"应全为数字：{code!r}")
+            self.assertTrue(code.isascii(), f"不应含非 ASCII：{code!r}")
+
     def test_code_single_pending_and_one_time(self):
         pm = PairingManager(ttl=60)
         c1 = pm.issue_code()
@@ -61,6 +70,8 @@ class TestMobileGateway(unittest.TestCase):
             snapshot_fn=lambda: {"ok": True, "version": "m1", "games": [],
                                  "cookie": "MUST-NOT-LEAK"},
             dailies_fn=lambda: {"ok": True, "items": []},
+            activities_fn=lambda: {"ok": True, "has_data": True, "items": [],
+                                   "soon_count": 0, "window_hours": 72},
             checkin_fn=lambda item_id, date: {"ok": True, "message": "ok"})
         cls.port = cls.srv.start()
         cls.base = f"http://127.0.0.1:{cls.port}"
@@ -117,6 +128,20 @@ class TestMobileGateway(unittest.TestCase):
         with urllib.request.urlopen(req, timeout=3) as r:
             self.assertEqual(r.status, 200)
             self.assertTrue(json.loads(r.read())["ok"])
+
+    def test_activities_requires_token(self):
+        """2026-11-28 手机端信息页：/api/mobile/activities 必须鉴权。"""
+        st, _ = self._get("/api/mobile/activities")
+        self.assertIn(st, (401, 403))
+
+    def test_activities_returns_items(self):
+        tok = self.pm.redeem(self.pm.issue_code())
+        st, body = self._get("/api/mobile/activities", tok)
+        self.assertEqual(st, 200)
+        data = json.loads(body)
+        self.assertTrue(data.get("ok"))
+        self.assertIsInstance(data.get("items"), list)
+        self.assertIsInstance(data.get("has_data"), bool)
 
 
 class TestMobileData(unittest.TestCase):
