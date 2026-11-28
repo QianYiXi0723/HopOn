@@ -903,11 +903,14 @@ def setup_logging(console: bool = False) -> None:
 _CHECK_GATE = threading.Lock()
 
 
-def run_check(reason: str, dry_run: bool = False, quiet_push: bool = False) -> int:
+def run_check(reason: str, dry_run: bool = False, quiet_push: bool = False,
+              respect_cooldown: bool = False) -> int:
     """跑一轮检查，任何异常都不许冒出去。返回退出码（失败也返回非 0）。
 
     ``quiet_push=True``：照常查询并写历史，但抑制推送——供「日界前落盘」
     这类只为取数、不该打扰用户的班次使用。
+    ``respect_cooldown``：是否吃统一冷却（2026-11-28）。定时巡查 False 豁免，
+    手动/托盘/日界落盘 True。
 
     进程内重入保护见 _CHECK_GATE；CLI --once 是独立进程，不在此闸内。
     """
@@ -915,13 +918,15 @@ def run_check(reason: str, dry_run: bool = False, quiet_push: bool = False) -> i
         logger.warning("上一轮检查尚未结束，本次触发跳过：%s", reason)
         return 0
     try:
-        return _run_check_locked(reason, dry_run=dry_run, quiet_push=quiet_push)
+        return _run_check_locked(reason, dry_run=dry_run, quiet_push=quiet_push,
+                                 respect_cooldown=respect_cooldown)
     finally:
         _CHECK_GATE.release()
 
 
 def _run_check_locked(
-    reason: str, dry_run: bool = False, quiet_push: bool = False
+    reason: str, dry_run: bool = False, quiet_push: bool = False,
+    respect_cooldown: bool = False
 ) -> int:
     """run_check 的实体（调用方必须已持 _CHECK_GATE）。"""
     try:
@@ -966,7 +971,8 @@ def _run_check_locked(
     )
     try:
         _apply_mihoyo_query_config(config)
-        code = run_once(config, dry_run=dry_run, quiet_push=quiet_push)
+        code = run_once(config, dry_run=dry_run, quiet_push=quiet_push,
+                        respect_cooldown=respect_cooldown)
         logger.info("本轮结束，退出码=%d", code)
         return code
     except Exception:  # noqa: BLE001 - 断网 / 接口改版都不许弄死守护进程
@@ -1374,12 +1380,11 @@ def _loop(stop_event: threading.Event) -> None:
             _check_weekly_reminder()   # 周常统一提醒（#2，默认关闭、独立时间点）
         except Exception:  # noqa: BLE001 - 周常提醒炸了不许弄死轮询线程
             logger.exception("周常统一提醒异常（已忽略，继续运行）")
-        try:
-            _check_resin_watch()  # ⭐ 回满即推：预测到点触发复核巡检
-        except Exception:  # noqa: BLE001 - watcher 炸了不许弄死轮询线程
-            # 2026-11-05 实证：watcher 一抛 NameError 整个 check-loop 线程无声
-            # 死掉（pythonw 无 stderr），心跳停在启动那一笔、巡检永远停摆。
-            logger.exception("体力回满 watcher 异常（已忽略，继续运行）")
+        # ponytail: 2026-11-28 移除「体力回满复核」——它在预测到点时绕过
+        #   /api/live 的 90s 护栏全量重查，与巡查撞车形成高频查询，有风控隐患。
+        #   溢出提醒退化为「巡查/实时查询顺带看到 ≥ 阈值就推」（方向1，用户拍板）。
+        #   _check_resin_watch 函数体保留但不再被调用（上限：确认无旧测试依赖后
+        #   可连同 main 的 _record_resin_watch / .resin_watch.json 一起删除）。
         try:
             _bg_refresh_tick()   # 后台静默刷新（按游戏族间隔，总开关在定时页）
         except Exception:  # noqa: BLE001 - 刷新炸了不许弄死轮询线程
@@ -1389,14 +1394,14 @@ def _loop(stop_event: threading.Event) -> None:
             # 关机前落盘：照常查询并写历史、不推送；旗标在检查完成后删除，
             # 控制台的 /api/daemon/quiet-run 靠旗标消失判断落盘完成
             try:
-                run_check("关机前落盘", quiet_push=True)
+                run_check("关机前落盘", quiet_push=True, respect_cooldown=True)
             finally:
                 try:
                     QUIET_RUN_FLAG.unlink(missing_ok=True)
                 except OSError:
                     pass   # 删不掉顶多让下次启动多发一轮静默检查，无实害
         elif signal:
-            run_check("手动")
+            run_check("手动", respect_cooldown=True)
     logger.info("轮询线程已退出")
 
 
@@ -1461,7 +1466,7 @@ def _run_tray(stop_event: threading.Event, on_ready: Any = None) -> None:
 
     def on_run(icon: Any, item: Any) -> None:  # noqa: ARG001
         threading.Thread(
-            target=lambda: run_check("托盘手动触发"), name="manual-run", daemon=True
+            target=lambda: run_check("托盘手动触发", respect_cooldown=True), name="manual-run", daemon=True
         ).start()
 
     def on_quit(icon: Any, item: Any) -> None:  # noqa: ARG001

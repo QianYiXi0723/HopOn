@@ -553,12 +553,16 @@ def _query_account(account, provider: str) -> GameStatus:
         )
 
 
-def collect_statuses(config: AppConfig) -> List[GameStatus]:
+def collect_statuses(config: AppConfig, *, respect_cooldown: bool = False) -> List[GameStatus]:
     """并行遍历启用账号查询；单个账号失败不影响其它账号。
 
     第二阶段提速：5 个游戏的网络请求用线程池并行执行（网络密集型，
     GIL 不构成瓶颈），总耗时从"各游戏耗时之和"压到"最慢一个游戏"。
     结果按 accounts 顺序回填 —— 数据结构与顺序和原串行版完全一致。
+
+    ``respect_cooldown=True``：查询前按统一冷却账本（5 分钟）过滤处于冷却
+    窗口的 gid，真查后记账（2026-11-28）。定时巡查传 False 走「到点必查」
+    豁免；其余入口（手动/托盘/日界落盘）传 True 吃冷却。
     """
     import logging
 
@@ -566,6 +570,7 @@ def collect_statuses(config: AppConfig) -> List[GameStatus]:
     from time import monotonic
 
     from core.config import MIHOYO_GAMES
+    from core import query_cooldown
 
     logger = logging.getLogger("dailycheck.main")
     accounts = config.enabled_accounts
@@ -602,6 +607,18 @@ def collect_statuses(config: AppConfig) -> List[GameStatus]:
     if not accounts:
         logger.warning("没有任何可查询的账号（accounts 全部被禁用、为空或被米游社开关跳过）")
         return []
+
+    # 统一冷却账本（2026-11-28）：吃冷却的入口过滤掉窗口内的 gid。
+    # 记账用 bypass（全放行不写），真查后再统一 mark，避免把「被拦下」的也记上。
+    cooled_out: List[str] = []
+    if respect_cooldown and accounts:
+        allowed_games = query_cooldown.allowed([a.game for a in accounts])
+        cooled_out = sorted({a.game for a in accounts} - set(allowed_games))
+        if cooled_out:
+            accounts = [a for a in accounts if a.game in allowed_games]
+            logger.info("统一查询冷却：本轮跳过 %s（5 分钟内查过）", "、".join(cooled_out))
+            if not accounts:
+                return []
 
     logger.info(
         "开始检查：%d 个账号，数据源=%s，测试模式=%s",
@@ -659,6 +676,11 @@ def collect_statuses(config: AppConfig) -> List[GameStatus]:
             detail,
         )
         statuses.append(status)
+    # 真查过的 gid 无条件记账（2026-11-28 用户「所有形式的拉取都触发冷却」）：
+    # 巡查虽豁免被冷却拦住（到点必查），但查完也要记账，挡住紧随其后的手动刷新。
+    # 成功失败都算——护栏保护的是「打接口」这个动作本身。
+    if accounts and config.query.provider != "mock":
+        query_cooldown.mark([a.game for a in accounts])
     return statuses
 
 
@@ -848,7 +870,8 @@ def _mark_resin_pushed(games: List[str]) -> None:
     _atomic_write_json(_RESIN_WATCH_PATH, state)
 
 
-def run_once(config: AppConfig, dry_run: bool = False, quiet_push: bool = False) -> int:
+def run_once(config: AppConfig, dry_run: bool = False, quiet_push: bool = False,
+             respect_cooldown: bool = False) -> int:
     """跑一轮完整检查：查询 -> 判断 -> 推送 -> 返回退出码。
 
     命令行（cmd_run）和守护进程（daemon.py）共用这一份逻辑，避免两处行为漂移。
@@ -857,13 +880,15 @@ def run_once(config: AppConfig, dry_run: bool = False, quiet_push: bool = False)
     ``quiet_push``：**照常查询并写入历史，但抑制一切推送**（含凭证提醒）。
     用于「日界前落盘」这类只为取数、不该打扰用户的班次——凌晨 03:59 若
     真发一条「日常未完成」，会把人吵醒；而数据又必须落下，于是拆成两个开关。
+    ``respect_cooldown``：查询是否吃统一冷却（2026-11-28）。定时巡查 False
+    （到点必查豁免），手动/托盘/日界落盘 True。
     """
     import logging
 
     logger = logging.getLogger("dailycheck.main")
 
     # 1) 查询
-    statuses = collect_statuses(config)
+    statuses = collect_statuses(config, respect_cooldown=respect_cooldown)
 
     # 1.2) 凭证健康记账：成功/失败都记；连续 >=2 次 auth 失败且 24h 内未提醒过 → 独立提醒
     #      key = "<uid>:<game_id>"（与 logs/mihoyo_binding.json 语义对齐）；
@@ -954,18 +979,10 @@ def run_once(config: AppConfig, dry_run: bool = False, quiet_push: bool = False)
         manual_lines=manual_lines,
         manual_finished=manual_finished,
     )
-    # 2.1) 体力回满预测：写进 watch 文件（daemon tick 预测到点 → 复核巡检）。
-    #      必须放在 build_report 之后——第二轮实参是「本轮已到预警阈值的游戏」，
-    #      那些走当轮预警即时提醒，不需要预测。2026-11-06 实证：原调用从 W2
-    #      首日就误传 config，TypeError 被「忽略」兜底吞掉，预测从未写进去过，
-    #      回满即推整条链一直是死的。
-    if not dry_run:
-        try:
-            _record_resin_watch(
-                statuses, {a.game_id for a in report.resource_alerts}
-            )
-        except Exception:  # noqa: BLE001 - 预测失败不影响巡检本身
-            logger.exception("体力回满预测写入失败（忽略）")
+    # ponytail: 2026-11-28 停止写「体力回满预测」——daemon 已移除到点复核，
+    #   这个文件再无人读，继续写只是每轮一次无效磁盘 IO。溢出提醒现由
+    #   build_report 里的 resource_alerts 顺带触发（用户拍板方向1）。
+    #   上限：确认旧测试不再依赖后，连同 _record_resin_watch 一起删除。
     _safe_console(report.to_console_text())
     logger.info(
         "汇总：总数=%d 已完成=%d 未完成=%d 失败=%d 漏做任务=%d 体力预警=%d 活动提醒=%d",
