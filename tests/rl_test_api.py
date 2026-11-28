@@ -116,8 +116,10 @@ try:
           r.status_code == 200 and "HopOn" in html)
 
     # ---- 首屏静态断言：圆点 border-radius / 各网格 grid-template-columns ----
-    check("T1.2 圆点 .dot 含 border-radius:50%",
-          ".dot{width:8px;height:8px;border-radius:50%" in html)
+    # 2026-11-28：守护进程从状态条改成设置页 flat 单行，状态圆点/心跳点整体删除
+    check("T1.2 守护进程为设置页 flat 单行（无状态圆点）",
+          'id="acc-daemon"' in html and 'set-item--flat' in html
+          and 'class="dot' not in html)
     check("T1.3 主网格 12 列 grid-template-columns:repeat(12,1fr)",
           "grid-template-columns:repeat(12,1fr)" in html)
     check("T1.4 KPI 摘要条网格 repeat(2,1fr)",
@@ -125,7 +127,7 @@ try:
     check("T1.5 活动日历 auto-fill 网格",
           "repeat(auto-fill, minmax(min(320px, 100%), 1fr))" in html)
 
-    # ---- JS 初始化调用断言（本项目真实函数名：refreshSetSummaries / renderDaemon+tickHeartbeat） ----
+    # ---- JS 初始化调用断言（本项目真实函数名：refreshSetSummaries / renderDaemon） ----
     m = re.search(r"<script>(.*?)</script>", html, re.S)
     js = m.group(1) if m else ""
     i0 = js.find("(function bindSetSummaries")
@@ -134,10 +136,11 @@ try:
           "refreshSetSummaries();" in iife)
     r0 = js.find("function renderDaemon")
     rd = js[r0:js.find("function shortStamp")] if r0 >= 0 else ""
-    check("T1.7 圆点状态更新存在：renderDaemon 内按 running 切换 dot.className",
-          "dot.className = 'dot' + (running ? ' on' : '')" in rd)
-    check("T1.8 心跳刷新存在：renderDaemon 立即调用 tickHeartbeat()",
-          "tickHeartbeat();" in rd)
+    # 2026-11-28：守护进程只留开关，renderDaemon 只同步 daemon-toggle.checked
+    check("T1.7 renderDaemon 按运行态同步 daemon-toggle 开关",
+          "dt.checked = running" in rd and "daemon-toggle" in rd)
+    check("T1.8 心跳渲染整套已移除（无 tickHeartbeat / d-since）",
+          "tickHeartbeat" not in js and "d-since" not in js)
 finally:
     login_ui.stop_server(info)
 

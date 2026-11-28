@@ -38,10 +38,10 @@ import main
 _calls = {"run_once": 0}
 
 
-def _fake_run_once(cfg, dry_run=False, quiet_push=False):
+def _fake_run_once(cfg, dry_run=False, quiet_push=False, respect_cooldown=False):
     # 2026-11-05：run_once 新增 quiet_push（日界前落盘班次用它抑制推送）。
-    # 替身签名必须与真实函数同步，否则 daemon 透传时抛 TypeError 被兜底吞掉，
-    # 测试只能看到「run_once 调用 0 次」这种误导性症状。
+    # 2026-11-28：新增 respect_cooldown（统一冷却）。替身签名必须与真实函数同步，
+    # 否则 daemon 透传时抛 TypeError 被兜底吞掉，测试只能看到误导性症状。
     _calls["run_once"] += 1
     time.sleep(0.5)
     return 0
@@ -140,7 +140,9 @@ check("T3 notified 合并以磁盘为准不被回滚",
 
 # ---------- T4 live_status 并发 force 刷新只打一次接口 ----------
 import login_ui
+from core import query_cooldown as _qc
 
+_qc.reset()                                            # 统一冷却账本：隔离前序用例
 login_ui._LIVE_CACHE["at"] = 0.0                       # 进程缓存置为过期
 login_ui._LIVE_DISK_CACHE = TMP / "live_cache.json"    # 磁盘缓存也指到临时目录
 collect_calls = {"n": 0}

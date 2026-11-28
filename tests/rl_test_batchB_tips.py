@@ -42,16 +42,18 @@ def css_rule(sel):
 
 
 def run():
-    # ---------- #16 守护进程：间距加大 + 允许两行 + tips ----------
-    bar = css_rule(".daemon-bar")
-    gaps = re.findall(r"gap\s*:\s*([\d]+)px", bar)
-    check("B16a 守护进程条行间距加大（gap ≥ 10px）",
-          bool(gaps) and int(gaps[0]) >= 10, bar[:120] or "无规则")
-    check("B16b 保留 flex-wrap（可拓展两行）", "flex-wrap:wrap" in bar.replace(" ", ""), bar[:120])
-    # 守护进程标题旁要有 tips（.q）
-    daemon_html = HTML[HTML.index('class="daemon-bar"'):HTML.index('class="daemon-bar"') + 1400]
-    check("B16c 守护进程区补了 tips（.q + data-tip）",
-          'class="q"' in daemon_html and 'data-tip' in daemon_html)
+    # ---------- #16 守护进程（2026-11-28 重构）：设置页 flat 单行，只留开关 + tips ----------
+    da_start = HTML.index('id="acc-daemon"')
+    daemon_html = HTML[da_start:da_start + 900]
+    check("B16a 守护进程为设置页 flat 单行",
+          'set-item--flat' in daemon_html and 'daemon-toggle' in daemon_html)
+    check("B16b 无状态数字元素（下次/最近/运行/参与/活跃已删）",
+          not any(x in daemon_html for x in
+                  ('d-next', 'd-last', 'd-since', 'd-games', 'd-heart', 'd-state', 'd-dot')))
+    # 守护进程标题旁要有 tips（.q），说明它维持后台运行
+    check("B16c 守护进程区有 tips（.q + data-tip 含后台运行语义）",
+          'class="q"' in daemon_html and 'data-tip' in daemon_html
+          and '后台' in daemon_html)
 
     # ---------- #17 休眠提醒：介绍并入 tips ----------
     catchup_start = HTML.index('id="acc-catchup"')

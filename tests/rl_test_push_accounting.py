@@ -121,7 +121,7 @@ def run_main_scenario(notifiers, dry_run=False):
         marks["resin_games"] = list(games)
 
     try:
-        M.collect_statuses = lambda cfg: []
+        M.collect_statuses = lambda cfg, **k: []
         M.build_report = lambda *a, **k: _fake_report()
         M.should_push = lambda *a, **k: (True, "测试模式")
         M._active_notifiers = lambda push_cfg: list(notifiers)

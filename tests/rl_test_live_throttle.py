@@ -15,7 +15,7 @@ collect_statuses 打桩计数（monkeypatch main.collect_statuses——live_stat
   T1 首次调用 → 真查 1 次，响应无 throttled 字段（既有契约不变）
   T2 间隔内第二次（force=True）→ 计数不增，throttled=True，
      games=磁盘缓存旧条目（ok 字段保留）
-  T3 时间戳拨回 91 秒 → 恢复真查（计数 +1，无 throttled）
+  T3 时间戳拨回 301 秒 → 恢复真查（计数 +1，无 throttled）
   T4 不同 gid 互不影响：只刷 genshin 后刷 starrail → starrail 仍真查
 """
 import json
@@ -53,9 +53,12 @@ def fresh_sandbox():
     base.setdefault("query", {})["provider"] = "miyoushe"
     Path(login_ui.CONFIG_PATH).write_text(
         json.dumps(base, ensure_ascii=False), encoding="utf-8")
-    login_ui._LIVE_CACHE["at"] = 0.0          # 进程缓存视为陈旧（模拟 45-90s 窗口）
+    login_ui._LIVE_CACHE["at"] = 0.0          # 进程缓存视为陈旧（模拟 45-300s 窗口）
     login_ui._LIVE_CACHE["payload"] = None
     login_ui._LIVE_LAST_QUERY.clear()
+    # 2026-11-28：统一冷却账本是落盘共享的，沙箱重置必须一并清空
+    from core import query_cooldown as _qc
+    _qc.reset()
     login_ui._LIVE_DISK_CACHE.parent.mkdir(parents=True, exist_ok=True)
     login_ui._LIVE_DISK_CACHE.write_text(json.dumps({
         "generated_at": "2026-11-16 03:00:00",
@@ -75,6 +78,10 @@ calls = []
 
 def fake_collect(cfg):
     calls.append([a.game for a in cfg.accounts])
+    # 替身忠实于真实 collect_statuses 契约：真查过的 gid 写统一冷却账本
+    # （2026-11-28 记账收敛到 collect_statuses 唯一处后，live_status 不再 mark）
+    from core import query_cooldown as _qc
+    _qc.mark([a.game for a in cfg.accounts])
     return [GameStatus(game_id=a.game, game_name=a.game, nickname="n")
             for a in cfg.accounts]
 
@@ -111,20 +118,26 @@ def run():
           "throttled" not in (json.loads(
               login_ui._LIVE_DISK_CACHE.read_text(encoding="utf-8"))))
 
-    # ---- T3 拨回 91 秒 → 恢复真查 ----
+    # ---- T3 拨回 301 秒 → 恢复真查 ----
     # T2 走的是回放路径（不写进程缓存），at 仍是 T1-50s——拨回 0 保证
-    # 到达护栏判定段，隔离出「间隔」这一个变量
+    # 到达护栏判定段，隔离出「间隔」这一个变量。
+    # 2026-11-28：真值在统一冷却账本（磁盘），改它而非进程内镜像。
+    from core import query_cooldown as _qc
     login_ui._LIVE_CACHE["at"] = 0.0
-    for gid in login_ui._LIVE_LAST_QUERY:
-        login_ui._LIVE_LAST_QUERY[gid] -= 91.0
+    ledger = json.loads(_qc._path().read_text(encoding="utf-8"))
+    for gid in ledger:
+        ledger[gid] = time.time() - 301
+    _qc._path().write_text(json.dumps(ledger), encoding="utf-8")
+    login_ui._LIVE_LAST_QUERY.clear()
     d3 = login_ui.live_status(force=True)
     check("T3a 超过间隔恢复真查（计数 +1）", len(calls) == n_before + 1,
           {"before": n_before, "after": len(calls)})
     check("T3b 正常响应无 throttled", "throttled" not in d3, d3.get("throttled"))
 
     # ---- T4 不同 gid 互不影响 ----
+    _qc.reset()
+    _qc.mark(["genshin"])                                # 只有 genshin 刚查过
     login_ui._LIVE_LAST_QUERY.clear()
-    login_ui._LIVE_LAST_QUERY["genshin"] = time.time()   # 只有 genshin 刚查过
     login_ui._LIVE_CACHE["at"] = 0.0                     # 进程缓存拨旧，走护栏判定
     login_ui._LIVE_CACHE["payload"] = None
     d4 = login_ui.live_status(force=True)

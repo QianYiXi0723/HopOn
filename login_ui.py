@@ -1304,7 +1304,17 @@ def _normalize_times(times: Any) -> List[str]:
         raise ValueError("至少要保留一个时间点")
     if len(result) > 12:
         raise ValueError("时间点最多 12 个")
-    return sorted(result)
+    result = sorted(result)
+    # 2026-11-28：相邻巡查间隔不得小于 1 小时——高频查询容易触发风控。
+    # 不写在界面上，只在保存时拦下并提示（用户拍板）。
+    for prev, cur in zip(result, result[1:]):
+        ph, pm = (int(x) for x in prev.split(":"))
+        ch, cm = (int(x) for x in cur.split(":"))
+        if (ch * 60 + cm) - (ph * 60 + pm) < 60:
+            raise ValueError(
+                "两个巡查时间点间隔不能小于 1 小时，高频查询容易触发风控"
+            )
+    return result
 
 
 def daemon_status() -> Dict[str, Any]:
@@ -1816,12 +1826,12 @@ _LIVE_LOCK = threading.Lock()
 _INSTALL_LOCK = threading.Lock()
 #: 磁盘缓存：服务重启后也能秒回上一次的结果，页面冷启动绝不该现场打接口
 _LIVE_DISK_CACHE = USER_DIR / "data" / "live_cache.json"
-#: 同一款游戏两次真实查询的最小间隔（秒）。2026-11-16 用户实测：F5 与连续切
-#: 监控开关会在一分钟内对同一 gid 打多次私有接口，只靠 45 秒进程缓存挡不住。
-#: 与 45 秒 TTL 叠加而非替换：0-45s 吃进程缓存，45-90s 走间隔护栏回放磁盘缓存，
-#: ≥90s 才放行真查。force 也不例外（refresh=1 ≠ 不限频）。
-_LIVE_MIN_INTERVAL_SECONDS = 90
-#: gid -> 上次真实发起查询的 time.time()（进程内，不落盘——落盘会引入新的文件锁问题）
+#: 同一款游戏两次真实查询的最小间隔（秒）。2026-11-28 升级为 300 秒（5 分钟），
+#: 与 daemon 巡查/手动/后台刷新共用 core.query_cooldown 落盘账本（跨进程）。
+#: 与 45 秒 TTL 叠加而非替换：0-45s 吃进程缓存，45-300s 走统一冷却回放磁盘缓存，
+#: ≥300s 才放行真查。force 也不例外（refresh=1 ≠ 不限频）。
+_LIVE_MIN_INTERVAL_SECONDS = 300
+#: gid -> 上次真实发起查询的 time.time()（进程内镜像，与统一账本同步；旧测试仍读它）
 _LIVE_LAST_QUERY: Dict[str, float] = {}
 
 
@@ -2212,14 +2222,20 @@ def live_status(force: bool = False, family: Optional[str] = None,
             payload["cached"] = True
             return _annotate_live_cool(_filter_live_games(payload, enabled), cooled)
 
-        # 90 秒最短间隔护栏：距上次真实发起查询不足间隔的 gid 本轮不查，
-        # 磁盘缓存原样回放；全部被限频就直接回磁盘缓存（ok 恒为 true）。
+        # 统一查询冷却（2026-11-28）：与 daemon 巡查/手动/后台刷新共用落盘账本，
+        # 距上次真实查询不足 300 秒的 gid 本轮不查，磁盘缓存原样回放；
+        # 全部被限频就直接回磁盘缓存（ok 恒为 true）。
         # 风控冷却（1034/10041 账本）是另一条独立护栏，两者互不掺和。
+        from core import query_cooldown as _qc
         now_ts = time.time()
-        skip_gids = {
-            a.game for a in cfg.accounts
-            if now_ts - float(_LIVE_LAST_QUERY.get(a.game, 0.0)) < _LIVE_MIN_INTERVAL_SECONDS
-        }
+        all_gids = [a.game for a in cfg.accounts]
+        allowed_gids = _qc.allowed(all_gids)
+        skip_gids = set(all_gids) - set(allowed_gids)
+        # 同步进程内镜像（旧测试与 _annotate 读它）
+        for gid in allowed_gids:
+            _LIVE_LAST_QUERY.pop(gid, None)
+        for gid in skip_gids:
+            _LIVE_LAST_QUERY.setdefault(gid, now_ts)
         throttled_gids: List[str] = []
         if skip_gids:
             kept_accounts = [a for a in cfg.accounts if a.game not in skip_gids]
@@ -2246,7 +2262,8 @@ def live_status(force: bool = False, family: Optional[str] = None,
         statuses = collect_statuses(cfg)
 
         # 间隔记账：真实发起过查询的 gid 记 now（成功失败都算——护栏保护的是
-        # 「打接口」这个动作本身）；必须在 _LIVE_LOCK 内、写缓存之前
+        # 「打接口」这个动作本身）。统一账本由 collect_statuses 内部唯一写入；
+        # 这里只同步进程内镜像供旧测试/_annotate 读，不再重复 mark。
         sent_at = time.time()
         for _acc in cfg.accounts:
             _LIVE_LAST_QUERY[_acc.game] = sent_at
