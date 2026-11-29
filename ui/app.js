@@ -3989,17 +3989,21 @@ function actViewMode(){
     localStorage.setItem('rl-actview', b.dataset.view);
     paint();
     if (window.__lastActivities) renderActivities(window.__lastActivities);
-    /* 视图切换过渡（2026-11-29）：重渲染后给两个网格加淡入类。
-       必须是 renderActivities 之后再取——它在渲染时重建了 .act-grid 节点，
-       提前取到的是已被替换掉的旧节点。按游戏视图有多个网格（每组一个），
-       故用 querySelectorAll 而非单取。动画结束就摘掉类，避免和后续
-       刷新/删除重渲染的动效叠加。
-       2026-11-30：摘类延时从 400ms 提到 550ms——动画已加强为
-       220ms 时长 + 最迟 198ms 错峰 = 418ms 才播完，400ms 摘类会把
-       最后几张大卡的尾巴切掉（表现为"动画只播了一半"）。 */
+    /* 视图切换过渡（2026-11-29 加，2026-11-30 修「用户完全看不到」）。
+       抄自狛荷屋 tab-glider.js 的关键三步：
+         el.classList.remove(...) → void el.offsetWidth → el.classList.add(...)
+       **中间那次强制重排不能省**。我原来只做了 add，理由是"renderActivities
+       用 innerHTML 重建了节点、天然是新节点"。但实测这条推理不成立：
+       innerHTML 重建后浏览器在同一任务内尚未做样式计算，此时紧接着 add 类
+       会被合并进同一次样式重算，动画的 from 帧被跳过（表现为"瞬间到位、
+       毫无过渡"）。原版特意 `void el.offsetWidth` 强制同步布局、切断合并。
+       另：原版摘类延时 1000ms（远大于动画本身），也印证了我这轮把 400→550
+       的判断方向对、但仍偏紧。 */
     document.querySelectorAll('#act-list .act-grid').forEach(function(grid){
+      grid.classList.remove('act-view-enter');
+      void grid.offsetWidth;            /* 强制重排，否则动画不启动 */
       grid.classList.add('act-view-enter');
-      setTimeout(function(){ grid.classList.remove('act-view-enter'); }, 550);
+      setTimeout(function(){ grid.classList.remove('act-view-enter'); }, 1000);
     });
   });
   paint();
