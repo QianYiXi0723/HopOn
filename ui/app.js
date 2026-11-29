@@ -3786,6 +3786,34 @@ function actEnded(it){
   return ms <= Date.now();
 }
 
+/* 活动类型标签（2026-11-29，对标狛荷屋 home-cat-pill）：
+   只给 challenge 打标签——那是固定挑战（深渊/剧诗/混沌回忆），周期性重置，
+   和「限时活动」是两种东西（打不过就是打不过，不是没做完），值得区分。
+   act 是默认态不打：22 张卡全挂「活动」胶囊是噪音，标签要承载真信息。
+   数据认后端 kind 字段，前端不猜。
+   **合并卡不打**：merged 卡由 Object.assign({}, first, ...) 构造，
+   kind 继承首项——「原神剧诗(挑战)+绝区零活动」合并后标「挑战」是误导。 */
+function actKindBadge(it){
+  if (!it || it.merged || it.kind !== 'challenge') return '';
+  return '<span class="act-kind" title="固定挑战 · 周期重置，不是限时活动">挑战</span>';
+}
+
+/* 合并卡卡头（2026-11-29 用户真机截图实证）：
+   跨游戏合并卡原来显示「H 原神」——actIconHtml 对 cross_game 返回 H logo，
+   但游戏名仍沿用首项 it.game_name，两处自相矛盾（原神+绝区零+星铁三项合并
+   却写着「原神」）。图标已经表示"跨游戏"了，文字必须跟上。
+   改为「N 款游戏」：合并卡没有单一归属，但"涉及几款"是准确且有信息量的；
+   删成空白会让 H logo 右边空一块、视觉失衡。 */
+function actGameHead(it){
+  if (it && it.cross_game) {
+    const n = new Set((it.merged_ids || []).map(function(x){
+      return String(x).split(':')[0];
+    }).filter(Boolean)).size;
+    return escHtml(n + ' 款游戏');
+  }
+  return escHtml(it.game_name);
+}
+
 /* isHero：最紧急的 1 张 → 2x2 英雄卡（hero class）+ 紧迫感描边；
    heroSlim=true 时只保留描边不占 2x2（英雄卡没内容可展示时不撑大片留白） */
 function actCardHtml(it, isHero, heroSlim){
@@ -3852,9 +3880,10 @@ function actCardHtml(it, isHero, heroSlim){
     actUrgencyAttr(it, isHero) + ' data-id="' + id + '"' +
     ' style="--gc:' + (it.cross_game ? 'var(--brand)' : gameDotColor(it.game)) + '">' +
     '<div class="acard-top"><span class="act-game">' + actIconHtml(it) +
-      '<span class="act-name">' + escHtml(it.game_name) + '</span></span>' +
+      '<span class="act-name">' + actGameHead(it) + '</span></span>' +
       delBtn + '</div>' +
-    '<div class="acard-title"><span class="acard-title-txt" title="' + escHtml(it.title) + '">' +
+    '<div class="acard-title">' + actKindBadge(it) +
+      '<span class="acard-title-txt" title="' + escHtml(it.title) + '">' +
       (it.merged && it.merged.length > 1
         ? '<span class="act-count-wrap">' +
           escHtml(String(it.title).replace(/ 等 \d+ 项$/, '')) +
@@ -3866,6 +3895,17 @@ function actCardHtml(it, isHero, heroSlim){
     cdHtml + startsEnds +
     tierBadge +
     prog +
+    /* 周期进度条（2026-11-29）：表达「这活动已经走过多少」。
+       pct 由后端 elapsed_pct 给（与 hours_left 同帧同源，前端不估时间）；
+       缺值时整条不画——绝不画个假进度。
+       **合并卡不画**：多条活动周期各不相同，继承首项百分比是假信息。 */
+    (function(){
+      if (it.merged && it.merged.length > 1) return '';
+      const pct = it.elapsed_pct;
+      if (pct === null || pct === undefined) return '';
+      return '<div class="act-life" aria-hidden="true">' +
+        '<i style="width:' + (+pct) + '%"></i></div>';
+    })() +
     '</div>';
 }
 

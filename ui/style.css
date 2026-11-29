@@ -1065,6 +1065,29 @@
   .act-prog{display:flex;align-items:center;gap:8px;font-size:.95em}
   .act-prog .sbar{max-width:220px;height:6px;border-radius:999px}
   .act-prog .sbar i{border-radius:999px}
+  /* 周期进度条（2026-11-29）：表达「活动生命周期已走过多少」。
+     与 .act-prog（玩家任务进度，如 900/900）是两回事，别混。
+     视觉校准两轮（真机截图评审）：
+     第一版贴底 left/right:1px 画 2px —— 被读成「卡片多了一道高亮描边」。
+     根因是 .acard 是 overflow:visible（不像狛荷屋靠 overflow:hidden+大圆角
+     自然收口），所以贴边的条两端直切、和卡片边框糊在一起。
+     现改为**流内元素**：由 .acard 的 flex space-between 放到底部，
+     自然落在 padding 内（左右各让 12px），不跟边框抢边。
+     高度 3px + 完整圆角 + 有轨道衬底，才读得出「已走 / 未走」。 */
+  .act-life{flex:none;height:3px;border-radius:2px;
+    background:var(--line-subtle,rgba(128,128,128,.16));
+    overflow:hidden;pointer-events:none}
+  .act-life i{display:block;height:100%;
+    background:color-mix(in srgb, var(--brand) 45%, transparent);
+    border-radius:2px}
+  /* 活动类型标签（2026-11-29）：只给 challenge（固定挑战，周期重置）打标。
+     act 是默认态不打——22 张卡全挂胶囊是噪音。徽章而不是描边，
+     与奖励徽章同形态但不抢色（奖励用品牌蓝软底，这里用中性灰）。
+     margin-right 给标题留呼吸：最初紧贴标题，读成「挑战 幻想真境剧诗」黏连。 */
+  .act-kind{flex:none;align-self:center;margin-right:8px;
+    font-size:12px;font-weight:600;line-height:1;
+    padding:3px 7px;border-radius:4px;white-space:nowrap;
+    background:var(--subtle);color:var(--text-secondary)}
   /* 底部「已完成」抽屉：48px 把手 + 40vh 展开体，内部卡片半透明无进度条 */
   .act-drawer{margin-top:16px;border:none;border-radius:8px;
               background:var(--bg-card);overflow:hidden}
@@ -1088,6 +1111,8 @@
   .act-drawer .act-grid{grid-auto-rows:1fr}
   .act-drawer .acard{opacity:.5}
   .act-drawer .acard .act-prog{display:none}
+  /* 已完成抽屉里的卡同样不画周期条：那里周期恒满，零信息量 */
+  .act-drawer .acard .act-life{display:none}
   .acard .act-del{flex:none}
   .acard:hover .act-del{opacity:1}
   .act-del{width:22px;height:22px;padding:0;border-radius:4px;border:1px solid transparent;

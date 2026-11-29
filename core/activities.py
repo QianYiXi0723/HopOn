@@ -181,6 +181,21 @@ class Activity:
         return max(int(math.ceil(self.hours_left / 24.0)), 1 if self.hours_left > 0 else 0)
 
     @property
+    def elapsed_pct(self) -> Optional[float]:
+        """周期已走过多少（0~100）。缺 start/end 返回 None——不猜，前端据此不画。
+
+        与 hours_left 同源同帧由后端算：前端 actCardHtml 有明写红线
+        「绝不前端估时间」，两个数字必须来自同一时刻，否则会互相矛盾。
+        """
+        if self.start is None or self.end is None:
+            return None
+        span = (self.end - self.start).total_seconds()
+        if span <= 0:
+            return None
+        done = (datetime.now() - self.start).total_seconds() / span * 100.0
+        return round(min(max(done, 0.0), 100.0), 1)
+
+    @property
     def not_started(self) -> bool:
         return self.start is not None and datetime.now() < self.start
 
@@ -212,6 +227,7 @@ class Activity:
             "end": _fmt_dt(self.end),
             "hours_left": round(hours, 1),
             "days_left": self.days_left,
+            "elapsed_pct": self.elapsed_pct,
             "ending_soon": self.end is not None and 0 < hours <= ALERT_WINDOW_HOURS and not self.not_started,
             "not_started": self.not_started,
             "group": self.group,
