@@ -4137,7 +4137,16 @@ function renderActivities(d){
               '<span class="act-group-count">' + g.items.length + ' 个活动</span>' +
             '</div>' +
             '<div class="act-grid">' +
-              g.items.map(function(x){ return actCardHtml(x, x === heroIt, heroSlim); }).join('') +
+              /* 2026-11-30 用户裁决：「按游戏筛选的时候没有英雄卡」。
+                 原因：heroIt 是**全局只挑一张**，三个活动剩余时间完全相同时
+                 （绝区零×2 + 原神×1 都剩 1 小时 3 分），谁被挑中纯看数组顺序，
+                 结果是原神拿了 2×2 大卡、绝区零两张都是普通卡——用户看到的是
+                 "同样紧急，凭什么是它"。
+                 不在每组各挑一张，是因为：①按游戏视图本就是同游戏内横向比较，
+                 跨游戏比紧迫度不该发生在这个模式；②每组一张 2×2 会让每个分组
+                 都被大卡撑开，页面又长又散，违背"分组清晰"的初衷。
+                 按时间视图保留英雄卡（那里本就是全局按紧迫度排）。 */
+              g.items.map(function(x){ return actCardHtml(x, false); }).join('') +
             '</div></div>';
         }).join('');
       }
