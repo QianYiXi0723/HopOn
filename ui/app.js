@@ -3993,10 +3993,13 @@ function actViewMode(){
        必须是 renderActivities 之后再取——它在渲染时重建了 .act-grid 节点，
        提前取到的是已被替换掉的旧节点。按游戏视图有多个网格（每组一个），
        故用 querySelectorAll 而非单取。动画结束就摘掉类，避免和后续
-       刷新/删除重渲染的动效叠加。 */
+       刷新/删除重渲染的动效叠加。
+       2026-11-30：摘类延时从 400ms 提到 550ms——动画已加强为
+       220ms 时长 + 最迟 198ms 错峰 = 418ms 才播完，400ms 摘类会把
+       最后几张大卡的尾巴切掉（表现为"动画只播了一半"）。 */
     document.querySelectorAll('#act-list .act-grid').forEach(function(grid){
       grid.classList.add('act-view-enter');
-      setTimeout(function(){ grid.classList.remove('act-view-enter'); }, 400);
+      setTimeout(function(){ grid.classList.remove('act-view-enter'); }, 550);
     });
   });
   paint();

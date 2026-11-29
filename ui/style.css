@@ -1075,34 +1075,38 @@
      多行正文用 pretty 防孤字，两行截断标题用 balance 均衡断点；
      不支持的内核忽略声明、回退原生断行（渐进增强零损害） */
   .live-msg,.act-empty,.emptybox,.log-detail,.hint{text-wrap:pretty}
-  /* ---------- 活动视图切换过渡（2026-11-29 用户要求）----------
+  /* ---------- 活动视图切换过渡（2026-11-29 加，2026-11-30 加强）----------
      点「按时间 / 按游戏」原来瞬间整体换掉 DOM，卡片硬跳。
-     这里只做淡入 + 轻微上浮：160ms，只改 opacity/transform，
-     不碰 width/height/margin/padding——不触发布局重排。
-     没抄狛荷屋的底板滑动+逐卡错峰（那套要全局 MutationObserver，~90 行），
-     收益主要来自"别硬跳"，几行 CSS 拿到八成效果。
+
+     **2026-11-30 用户反馈「没感觉，到底有没有实装」——查证结果：实装了、确实在跑
+     （getAnimations() 显示 playState=running / duration=160ms），问题是原参数太弱：
+     160ms + 6px 位移 + ease-out（这条曲线 0.16s 内前 1/4 就走完大半），
+     人眼基本感知不到。属于"技术上存在、体验上等于没有"。**
+     现调整：220ms + 上浮 14px + 错峰 18ms，并把曲线换成 ease-std（起步更匀，
+     不像 ease-out 那样一眨眼就结束），让"内容换了一批"这件事能被看见。
+     仍只改 opacity/transform，不碰 width/height/margin/padding——不触发布局重排。
      prefers-reduced-motion 下整段关掉（无障碍，与全项目既有做法一致）。 */
   @keyframes act-view-in {
-    from { opacity: 0; transform: translateY(6px); }
+    from { opacity: 0; transform: translateY(14px); }
     to   { opacity: 1; transform: translateY(0); }
   }
   .act-view-enter > * {
-    animation: act-view-in 160ms var(--ease-out, ease-out) both;
+    animation: act-view-in 220ms cubic-bezier(0.2, 0, 0, 1) both;
   }
-  /* 逐卡错峰：只给前 12 张，每张差 12ms——到第 13 张时已累计 144ms，
-     再多就没意义了（肉眼已看不出差异，纯属浪费） */
+  /* 逐卡错峰：只给前 12 张，每张差 18ms——到第 13 张时已累计 198ms，
+     接近动画本身的时长，再多就得排队等，反而拖沓 */
   .act-view-enter > *:nth-child(1)  { animation-delay: 0ms; }
-  .act-view-enter > *:nth-child(2)  { animation-delay: 12ms; }
-  .act-view-enter > *:nth-child(3)  { animation-delay: 24ms; }
-  .act-view-enter > *:nth-child(4)  { animation-delay: 36ms; }
-  .act-view-enter > *:nth-child(5)  { animation-delay: 48ms; }
-  .act-view-enter > *:nth-child(6)  { animation-delay: 60ms; }
-  .act-view-enter > *:nth-child(7)  { animation-delay: 72ms; }
-  .act-view-enter > *:nth-child(8)  { animation-delay: 84ms; }
-  .act-view-enter > *:nth-child(9)  { animation-delay: 96ms; }
-  .act-view-enter > *:nth-child(10) { animation-delay: 108ms; }
-  .act-view-enter > *:nth-child(11) { animation-delay: 120ms; }
-  .act-view-enter > *:nth-child(12) { animation-delay: 132ms; }
+  .act-view-enter > *:nth-child(2)  { animation-delay: 18ms; }
+  .act-view-enter > *:nth-child(3)  { animation-delay: 36ms; }
+  .act-view-enter > *:nth-child(4)  { animation-delay: 54ms; }
+  .act-view-enter > *:nth-child(5)  { animation-delay: 72ms; }
+  .act-view-enter > *:nth-child(6)  { animation-delay: 90ms; }
+  .act-view-enter > *:nth-child(7)  { animation-delay: 108ms; }
+  .act-view-enter > *:nth-child(8)  { animation-delay: 126ms; }
+  .act-view-enter > *:nth-child(9)  { animation-delay: 144ms; }
+  .act-view-enter > *:nth-child(10) { animation-delay: 162ms; }
+  .act-view-enter > *:nth-child(11) { animation-delay: 180ms; }
+  .act-view-enter > *:nth-child(12) { animation-delay: 198ms; }
   @media (prefers-reduced-motion: reduce) {
     .act-view-enter > * { animation: none; }
   }
