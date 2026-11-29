@@ -2,6 +2,19 @@
   /* ---------- 全局 Token（双主题：html[data-theme] 驱动，见 JS applyTheme） ---------- */
   :root{
     --urgency-warn:#d9a441; --urgency-critical:#e05252; --accent-blue:#5b9cf5;
+    /* ---------- 圆角档位（2026-11-30）----------
+       动机：改前 border-radius 共 131 条规则、**0 条用变量**、字面量取值 9 种
+       （8px×43 / 4px×30 / 6px×8 / 2px×4 / 5px×1 / 3px×1 / 12px×1 / 1px×1 …），
+       想整体调圆角风格要改上百处，必然漏改。
+       档位按**实测分布**定，不照搬别人的刻度——8px 是绝对多数派（卡片/按钮/输入框），
+       4px 次之（小徽章/图标块），6px 是中间档。999px/50% 是语义胶囊与圆形，不入档。
+       纪律：新增圆角一律用这几档；1px/2px/3px/5px/12px 这些散值为历史遗留，
+       遇到时顺手归并，不强制一次性替换（避免大 diff 掩盖真实改动）。 */
+    --radius-xs:4px;    /* 小徽章、图标底、行内标签 */
+    --radius-sm:6px;    /* 中间档 */
+    --radius-md:8px;    /* 主力：卡片、按钮、输入框 */
+    --radius-lg:12px;   /* 大容器、弹窗 */
+    --radius-pill:999px;/* 胶囊 */
   }
   /* 深色 Token 组 */
   html[data-theme="dark"]{
@@ -57,16 +70,16 @@
   .side{width:200px;flex:none;background:var(--bg-side);
         display:flex;flex-direction:column;padding:12px 10px}
   .brand{display:flex;align-items:center;gap:8px;padding:4px 12px 14px}
-  .logo{width:26px;height:26px;border-radius:4px;background:var(--brand);color:#fff;
+  .logo{width:26px;height:26px;border-radius:var(--radius-xs);background:var(--brand);color:#fff;
         display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
   /* 跨游戏合成卡的卡头图标：复用侧栏 logo 视觉（蓝底 H） */
-  .act-icon.act-logo{width:24px;height:24px;border-radius:6px;background:var(--brand);
+  .act-icon.act-logo{width:24px;height:24px;border-radius:var(--radius-sm);background:var(--brand);
     color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px}
   .brand b{display:block;font-size:15px;line-height:1.2}
   .brand span{font-size:12px;color:var(--muted)}
   .nav{display:flex;flex-direction:column;gap:6px}
   .nav button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;
-        padding:10px 12px;border-radius:8px;
+        padding:10px 12px;border-radius:var(--radius-md);
         border:none;background:transparent;color:var(--fg);font-size:13px;cursor:pointer;
         position:relative;white-space:nowrap}
   .nav button .nav-ico{font-size:13px;width:18px;text-align:center;flex:none;
@@ -85,7 +98,7 @@
   /* 侧栏底部三排（配色/版本/交流群）：同一行组件，等高、同图标位、同间距 */
   .side-foot{display:flex;flex-direction:column;gap:2px}
   .foot-row{display:flex;align-items:center;gap:8px;width:100%;height:27px;
-        padding:0 2px;border:none;border-radius:6px;background:transparent;
+        padding:0 2px;border:none;border-radius:var(--radius-sm);background:transparent;
         text-align:left;color:var(--muted);font-family:inherit;font-size:12px;
         line-height:1;cursor:pointer;box-sizing:border-box}
   .foot-row:hover,.foot-row:focus-visible{background:var(--hover);color:var(--fg)}
@@ -137,7 +150,7 @@
   /* ---------- 卡片（Bento 基础卡）：--bg-card + 微光描边 + 写死阴影 ---------- */
   /* 卡片骨架：一律弹性列 + 可压缩。吸收剩余高度 / 卡内滚动都依赖这三行 */
   .card{display:flex;flex-direction:column;min-height:0;
-        background:var(--bg-card);border:var(--card-border);border-radius:8px;
+        background:var(--bg-card);border:var(--card-border);border-radius:var(--radius-md);
         box-shadow:var(--card-shadow);
         transition:box-shadow .2s ease, background-color .2s ease, padding 400ms ease-out}
   /* ---------- 交互规范（三态统一，box-shadow 描边零布局抖动） ----------
@@ -208,7 +221,7 @@
   .tbl td.bad{color:var(--err)}
   .tbl td.dim,.dim{color:var(--muted)}
   /* 表格游戏列的 22px 小图标（游戏监控页）；gcard-ico 默认 40px，表格里缩一格 */
-  .tbl .gcard-ico{width:22px;height:22px;border-radius:4px;margin-right:8px;vertical-align:-5px}
+  .tbl .gcard-ico{width:22px;height:22px;border-radius:var(--radius-xs);margin-right:8px;vertical-align:-5px}
   .tbl .gcard-ico.ph{display:inline-grid;place-items:center;background:var(--subtle);font-size:12px}
   .tbl td.mono,.mono{font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:12px;
                      font-variant-numeric:tabular-nums}
@@ -251,9 +264,9 @@
   .soon-t{color:var(--warn);font-weight:600}
   .tgroup td{background:var(--subtle);font-size:12px;font-weight:600;color:var(--muted);
              padding:4px 12px;letter-spacing:.03em}
-  .mk-ok{display:inline-block;min-width:26px;padding:1px 6px;border-radius:4px;text-align:center;
+  .mk-ok{display:inline-block;min-width:26px;padding:1px 6px;border-radius:var(--radius-xs);text-align:center;
          color:var(--ok);background:var(--ok-bg);font-weight:700;font-size:13px}
-  .mk-no{display:inline-block;min-width:26px;padding:1px 6px;border-radius:4px;text-align:center;
+  .mk-no{display:inline-block;min-width:26px;padding:1px 6px;border-radius:var(--radius-xs);text-align:center;
          color:var(--err);background:var(--err-bg);font-weight:700;font-size:13px}
   .mk-na{color:var(--muted)}
   .bar{display:inline-block;position:relative;width:96px;height:6px;background:var(--line);
@@ -270,7 +283,7 @@
   /* ---------- 按钮：细边框、小圆角 ---------- */
   button{font-family:inherit}
   .btn{display:inline-flex;align-items:center;justify-content:center;height:40px;
-       padding:0 20px;font-size:13px;line-height:1;border-radius:8px;
+       padding:0 20px;font-size:13px;line-height:1;border-radius:var(--radius-md);
        border:none;background:var(--btn-bg);
        color:var(--fg);cursor:pointer;white-space:nowrap;font-weight:500}
   .btn:hover{background:var(--btn-hover)}
@@ -281,7 +294,7 @@
   .btn.btn-danger:disabled{opacity:.5;cursor:not-allowed}
   .btn.sm{height:30px;padding:0 12px;font-size:12px}
   .btn:disabled{opacity:.45;cursor:not-allowed}
-  .mini{padding:4px 10px;font-size:12px;border-radius:4px;border:none;
+  .mini{padding:4px 10px;font-size:12px;border-radius:var(--radius-xs);border:none;
         background:var(--btn-bg);color:var(--fg);cursor:pointer;white-space:nowrap}
   .mini:hover{background:var(--btn-hover)}
   .mini:disabled{background:var(--line);color:var(--muted);
@@ -289,7 +302,7 @@
   .toolbar{display:flex;gap:8px;margin:12px 0}
 
   /* ---------- 徽章 / 状态点 / (?) 提示 ---------- */
-  .badge{font-size:12px;padding:1px 8px;border-radius:4px;background:var(--subtle);
+  .badge{font-size:12px;padding:1px 8px;border-radius:var(--radius-xs);background:var(--subtle);
          color:var(--muted);white-space:nowrap}
   .badge.ok{color:var(--ok);background:var(--ok-bg)}
   .badge.warn{color:var(--warn);background:rgba(224,160,64,.15)}
@@ -309,7 +322,7 @@
   .q:hover{background:var(--brand)}
   /* 全局 Tooltip 气泡：JS 定位的单个悬浮层，深底白字、瞬间显示 0.2s 淡入 */
   #tip{position:fixed;left:0;top:0;background:#24272c;color:#fff;
-       padding:8px 12px;border-radius:4px;
+       padding:8px 12px;border-radius:var(--radius-xs);
        font-size:12px;line-height:1.6;font-weight:400;text-align:left;
        white-space:pre-line;   /* data-tip 里的 \n 渲染成真换行（多行提示） */
        max-width:300px;width:max-content;box-shadow:0 4px 14px rgba(0,0,0,.28);
@@ -333,14 +346,14 @@
             grid-template-columns:repeat(auto-fill, minmax(320px, 1fr));gap:4px}
   .sel-card{position:relative;display:flex;align-items:center;justify-content:space-between;
     gap:8px;width:100%;min-height:56px;
-    padding:10px 16px;border:none;border-radius:8px;
+    padding:10px 16px;border:none;border-radius:var(--radius-md);
     background:var(--bg-input);cursor:pointer;user-select:none;
     opacity:.6;filter:grayscale(.5);
     transition:opacity .2s ease,filter .2s ease,background .2s ease}
   .sel-card:hover{background:var(--btn-hover)}
   .sel-card.on{opacity:1;filter:none;background:var(--sel)}
   .sel-card input{position:absolute;opacity:0;pointer-events:none}
-  .sel-ico{width:28px;height:28px;border-radius:8px;object-fit:cover;flex:none}
+  .sel-ico{width:28px;height:28px;border-radius:var(--radius-md);object-fit:cover;flex:none}
   .sel-ico.ph{display:grid;place-items:center;background:var(--subtle);
     color:var(--muted);font-size:14px;font-weight:600}
   .sel-name{flex:1;min-width:0;font-size:15px;font-weight:500;overflow:hidden;
@@ -374,12 +387,12 @@
   /* ---------- 账号绑定：凭证健康紧凑列表（绿/黄/红圆点 + 相对时间） ---------- */
   .cred-list{display:flex;flex-direction:column;padding:4px 8px 8px}
   .cred-row{display:flex;align-items:center;gap:8px;padding:6px 8px;
-    min-height:38px;border-radius:8px;
+    min-height:38px;border-radius:var(--radius-md);
     transition:background-color .2s ease, box-shadow .2s ease}
   /* 列表行 Hover：淡灰底 + 左侧 3px 蓝条（inset 阴影实现，不挤动布局） */
   .cred-row:hover{background:var(--hover);box-shadow:inset 3px 0 0 var(--accent-blue)}
   .cred-row:last-child{border-bottom:none}
-  .cred-row .sel-ico{width:28px;height:28px;border-radius:8px}
+  .cred-row .sel-ico{width:28px;height:28px;border-radius:var(--radius-md)}
   .cred-row .sel-ico.ph{font-size:12px}
   .cred-info{flex:1;min-width:0;line-height:1.35}
   .cred-info b{display:block;font-size:12px;font-weight:600;
@@ -400,10 +413,10 @@
 
   /* ---------- 表单 ---------- */
   .field{margin:2px 0}
-  .field input{width:100%;height:42px;padding:0 16px;border-radius:8px;
+  .field input{width:100%;height:42px;padding:0 16px;border-radius:var(--radius-md);
                border:none;background:var(--bg-input);color:var(--fg);
                font-size:14px;font-family:ui-monospace,Consolas,"Courier New",monospace}
-  .field textarea{width:100%;padding:10px 16px;border-radius:8px;
+  .field textarea{width:100%;padding:10px 16px;border-radius:var(--radius-md);
                border:none;background:var(--bg-input);color:var(--fg);
                font:13px/1.6 ui-monospace,Consolas,"Courier New",monospace;
                   resize:vertical;min-height:112px}
@@ -415,7 +428,7 @@
   .hint:empty{display:none}
   .hint b{color:var(--fg)}
   .hint a{color:var(--accent-blue)}
-  .hint code{background:var(--subtle);padding:0 4px;border-radius:4px;font-size:12px}
+  .hint code{background:var(--subtle);padding:0 4px;border-radius:var(--radius-xs);font-size:12px}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
   @media (max-width:520px){ .row{grid-template-columns:1fr} }
   .row3{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:10px;
@@ -424,18 +437,18 @@
   /* 周常添加行：星期与时间等宽、按钮贴内容，避免小窗口下 select 撑满、时间框塌缩 */
   .row3.weekly-add{grid-template-columns:1fr 1fr auto}
   .row3.weekly-add select{width:100%;height:42px;padding:0 16px;
-        background:var(--bg-input);color:var(--fg);border:none;border-radius:8px;font-size:14px}
+        background:var(--bg-input);color:var(--fg);border:none;border-radius:var(--radius-md);font-size:14px}
   .row3.weekly-add select:focus{outline:none;box-shadow:0 0 0 2px var(--focus-ring)}
   /* 自定义提醒弹窗的取消/保存等分（2026-11-13 用户裁决：俩钮平分；
      全局 row3 的 1fr auto 是「主控件吃满+辅钮贴内容」语义，别动） */
   .modal--dailies .row3{grid-template-columns:1fr 1fr}
-  .row3 .btn,.row3 .mini{border-radius:4px}
+  .row3 .btn,.row3 .mini{border-radius:var(--radius-xs)}
   /* 时间微调 ▲▼：与输入框同高的两格小按钮 */
   .spin{display:flex;flex-direction:column;gap:4px;justify-content:center}
   .spin-btn{width:28px;height:19px;padding:0;font-size:12px;line-height:1;
             display:flex;align-items:center;justify-content:center;
             background:var(--btn-bg);color:var(--muted);
-            border:1px solid var(--line);border-radius:4px;cursor:pointer}
+            border:1px solid var(--line);border-radius:var(--radius-xs);cursor:pointer}
   .spin-btn .spin-ico{width:12px;height:12px}
   .spin-btn .spin-ico.up{transform:rotate(180deg)}
   .spin-btn:hover{background:var(--btn-hover);color:var(--brand)}
@@ -447,7 +460,7 @@
   .addtime-body input.addtime-val{width:132px;height:46px;padding:0 8px;
                text-align:center;font-size:26px;font-weight:700;letter-spacing:1px;
                color:var(--fg);background:var(--bg-input);
-               border:1px solid var(--input-line);border-radius:8px;
+               border:1px solid var(--input-line);border-radius:var(--radius-md);
                font-family:ui-monospace,Consolas,monospace}
   .addtime-body input.addtime-val:focus{outline:none;box-shadow:var(--ring-shadow)}
   /* 弹窗里的时间框是手动输入 + ▲▼ 微调，不要浏览器原生的时钟图标（既占位又会在点按时
@@ -457,7 +470,7 @@
   .addtime-body .hint{text-align:center;padding-top:12px}
   #addtime-modal .toolbar{margin-top:6px}
   input[type=time],input[type=number]{width:100%;height:42px;padding:0 16px;
-                   border-radius:8px;border:none;
+                   border-radius:var(--radius-md);border:none;
                    background:var(--bg-input);color:var(--fg);
                    font-size:14px;font-family:ui-monospace,Consolas,monospace}
   input[type=time]:focus,input[type=number]:focus{outline:none;
@@ -466,11 +479,11 @@
   /* ---------- 提醒时间点 chips ---------- */
   .chips{display:flex;flex-wrap:wrap;gap:8px}
   .chip{display:inline-flex;align-items:center;gap:8px;background:var(--subtle);
-        border-radius:4px;padding:2px 4px 2px 10px;
+        border-radius:var(--radius-xs);padding:2px 4px 2px 10px;
         font-size:12px;font-family:ui-monospace,Consolas,monospace}
-  .chip-time{cursor:pointer;border-radius:4px;padding:0 2px;margin-left:-2px}
+  .chip-time{cursor:pointer;border-radius:var(--radius-xs);padding:0 2px;margin-left:-2px}
   .chip-time:hover{background:var(--hover);text-decoration:underline}
-  .chip button{width:18px;height:18px;padding:0;border-radius:4px;background:transparent;
+  .chip button{width:18px;height:18px;padding:0;border-radius:var(--radius-xs);background:transparent;
                color:var(--muted);border:none;font-size:14px;line-height:1;cursor:pointer}
   .chip button:hover{background:var(--err);color:#fff}
   .chip.empty{color:var(--muted);background:transparent;padding:2px 10px;font-family:inherit}
@@ -481,7 +494,7 @@
      担心超宽屏把开关推到卡片最边缘。三卡重构后规则行已不在这张卡里，
      容器里只剩四条宽手风琴行，限宽反而让它们在宽屏上只有 2/3 宽、右侧空一大块。
      已取消限宽，宽度交回 .set-head 的 flex 自己撑满卡片。 */
-  .set-item{border-radius:8px}
+  .set-item{border-radius:var(--radius-md)}
   .set-item + .set-item{margin-top:2px}
   .set-head{display:flex;align-items:center;gap:16px;padding:12px 16px;min-height:56px;
     cursor:pointer;user-select:none;list-style:none;
@@ -554,7 +567,7 @@
     transition:transform .15s ease;transform:rotate(-45deg)}
   details.card[open] > summary.card-head::after{transform:rotate(45deg)}
   /* 收起时卡头圆角四面收齐（否则底部两角是直的，看起来像被切掉） */
-  details.card:not([open]) > summary.card-head{border-radius:8px}
+  details.card:not([open]) > summary.card-head{border-radius:var(--radius-md)}
   /* 卡体：与 .card-body 同内边距，但不需要吃掉高度 */
   details.card > .set-body{flex:1 1 auto;min-height:0;padding:20px 24px}
   @media (max-width:760px){
@@ -568,7 +581,7 @@
   .ruler--dragging{cursor:grabbing}
   .ruler--dragging .ruler-dot:not(.dragging){opacity:.35}
   .ruler-track{position:absolute;left:0;right:0;bottom:20px;height:4px;
-               background:var(--line);border-radius:4px}
+               background:var(--line);border-radius:var(--radius-xs)}
   .ruler-tick{position:absolute;bottom:0;transform:translateX(-50%);
               font-size:12px;color:var(--muted);
               font-family:ui-monospace,Consolas,monospace}
@@ -599,7 +612,7 @@
                pointer-events:none;z-index:6}
   .ruler-ghost b{position:absolute;bottom:0;left:var(--gx,50%);transform:translateX(-50%);
                  display:inline-flex;align-items:baseline;gap:8px;white-space:nowrap;
-                 background:var(--brand);color:#fff;border-radius:4px;padding:4px 8px;
+                 background:var(--brand);color:#fff;border-radius:var(--radius-xs);padding:4px 8px;
                  font:700 13px/1 ui-monospace,Consolas,monospace;
                  box-shadow:0 6px 16px rgba(0,0,0,.28)}
   .ruler-ghost b em{font-style:normal;font-weight:400;font-size:12px;opacity:.82;
@@ -694,7 +707,7 @@
      24px 占位条上（.kpi-bar 已改 position:relative 作包含块）。 */
   .kpi-bar.compact{height:24px;min-height:24px;background:transparent;margin-bottom:8px}
   .kpi-bar.compact .kpi{display:none}
-  .kpi{background:var(--bg-elevated);border:none;border-radius:8px;
+  .kpi{background:var(--bg-elevated);border:none;border-radius:var(--radius-md);
        padding:12px 20px;min-width:0}
   .kpi-label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}
   .kpi-value,.value{font-size:28px;font-weight:700;line-height:1.3;margin-top:2px;
@@ -714,7 +727,7 @@
      配色复用 .btn 族变量，不新造颜色；z-index 必须压过 .card:hover 的 60，
      否则鼠标悬停卡片时按钮被盖住（批次 2 实测：展开键凭空消失无法点击） */
   .kpi-toggle{position:absolute;right:10px;bottom:8px;
-    height:24px;padding:0 10px;font-size:12px;line-height:1;border:none;border-radius:6px;
+    height:24px;padding:0 10px;font-size:12px;line-height:1;border:none;border-radius:var(--radius-sm);
     background:var(--btn-bg);color:var(--muted);cursor:pointer;z-index:61}
   .kpi-toggle:hover{background:var(--btn-hover);color:var(--fg)}
   /* 收起态 24px 窄条：按钮贴条内顶端（bottom:8 会溢出条外） */
@@ -789,13 +802,13 @@
   .act-empty-icon .ico{width:34px;height:34px;stroke-width:1.5}
   /* 推送预览气泡：跟随主题（原为写死的 #1b1e23/#2b3037 深色，浅色页里是一块黑板；
      2026-10-30 改为用 token，深浅两套自带对比度，勿再写死色值） */
-  .phone-mock{background:var(--subtle);border:1px solid var(--line);border-radius:8px;
+  .phone-mock{background:var(--subtle);border:1px solid var(--line);border-radius:var(--radius-md);
               padding:16px}
   .pv-bubble{background:var(--bg-card);color:var(--fg);border:1px solid var(--line);
-             border-radius:8px;padding:10px 12px;max-width:440px}
+             border-radius:var(--radius-md);padding:10px 12px;max-width:440px}
   .pv-app{font-size:12px;color:var(--muted);margin-bottom:4px;display:flex;
           align-items:center;gap:8px}
-  .pv-app i{width:8px;height:8px;border-radius:4px;background:var(--brand);
+  .pv-app i{width:8px;height:8px;border-radius:var(--radius-xs);background:var(--brand);
             display:inline-block}
   .pv-title{font-size:12px;font-weight:600;color:var(--fg);margin-bottom:4px}
   .pv-body{font-size:12px;line-height:1.7;color:var(--muted);white-space:pre-line}
@@ -829,7 +842,7 @@
   .resin-row input[type=number]{margin-top:4px}
 
   /* ---------- 通知 / 警告条 ---------- */
-  .notice{margin-bottom:12px;padding:8px 12px;border-radius:8px;
+  .notice{margin-bottom:12px;padding:8px 12px;border-radius:var(--radius-md);
           font-size:12px;line-height:1.7;background:rgba(217,119,6,.07)}
   .notice b{color:var(--warn)}
   .notice.info{background:var(--subtle)}
@@ -838,10 +851,10 @@
             border-bottom:1px solid currentColor;cursor:pointer}
   /* 演示模式欢迎横幅（出厂 mock 配置时显示） */
   .welcome{display:flex;align-items:center;gap:8px;margin-bottom:12px;padding:10px 16px;
-           border-radius:8px;font-size:12px;line-height:1.7;background:rgba(74,155,232,.10)}
+           border-radius:var(--radius-md);font-size:12px;line-height:1.7;background:rgba(74,155,232,.10)}
   .welcome b{color:var(--brand)}
   .welcome .welcome-txt{flex:1;min-width:0}
-  .welcome .welcome-x{flex:none;width:22px;height:22px;padding:0;border:0;border-radius:4px;
+  .welcome .welcome-x{flex:none;width:22px;height:22px;padding:0;border:0;border-radius:var(--radius-xs);
            background:transparent;color:var(--muted);cursor:pointer;font-size:14px;line-height:1}
   .welcome .welcome-x:hover{background:var(--hover);color:var(--fg)}
   .welcome[hidden]{display:none}
@@ -849,7 +862,7 @@
   /* ---------- 扫码登录区 ---------- */
   .stage{padding:20px;text-align:center}
   .qrbox{display:inline-flex;padding:10px;background:#fff;
-         border-radius:8px;min-height:224px;min-width:224px;align-items:center;
+         border-radius:var(--radius-md);min-height:224px;min-width:224px;align-items:center;
          justify-content:center;box-shadow:0 2px 10px rgba(0,0,0,.2)}
   .qrbox img{width:224px;height:224px;display:block;image-rendering:pixelated}
   .qrbox .ph{color:var(--muted);font-size:12px;padding:0 20px}
@@ -857,7 +870,7 @@
   #msg{margin:0;font-size:13px}
   .kv{margin-top:12px;font-size:12px;color:var(--muted);text-align:left;
       padding-top:10px}
-  .kv code{background:var(--subtle);padding:0 6px;border-radius:4px;font-size:12px}
+  .kv code{background:var(--subtle);padding:0 6px;border-radius:var(--radius-xs);font-size:12px}
   .res{display:flex;flex-direction:column;gap:4px;margin-top:6px;text-align:left}
   .res div{display:flex;align-items:center;gap:8px}
   .res .i-ok{color:var(--ok)}.res .i-no{color:var(--err)}
@@ -866,20 +879,20 @@
   .modal-mask{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.55);
     display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
   .modal-mask[hidden]{display:none}
-  .modal{background:var(--bg-card);border:none;border-radius:8px;
+  .modal{background:var(--bg-card);border:none;border-radius:var(--radius-md);
     padding:20px 24px 20px;max-width:min(420px,92vw);text-align:center;
     box-shadow:0 16px 48px rgba(0,0,0,.5)}
   .modal-head{display:flex;align-items:center;justify-content:space-between;gap:16px;
     margin-bottom:16px}
   .modal-head b{font-size:15px;font-weight:600}
-  .modal-x{width:26px;height:26px;border-radius:4px;border:none;
+  .modal-x{width:26px;height:26px;border-radius:var(--radius-xs);border:none;
     background:var(--btn-bg);color:var(--muted);cursor:pointer;font-size:12px;line-height:1}
   .modal-x:hover{background:var(--btn-hover);color:var(--fg)}
 
   /* ---------- 两步式扫码：第一步「选择游戏」弹窗 ---------- */
   .pick-list{display:flex;flex-direction:column;gap:8px;margin:4px 0 2px;text-align:left}
   .pick-row{display:flex;align-items:center;gap:8px;padding:10px 12px;
-    border-radius:8px;cursor:pointer;transition:background-color .2s ease}
+    border-radius:var(--radius-md);cursor:pointer;transition:background-color .2s ease}
   .pick-row:hover{background:var(--hover)}
   .pick-row input{width:15px;height:15px;accent-color:var(--brand);cursor:pointer;margin:0}
   .pick-row .sel-ico{width:30px;height:30px;font-size:13px}
@@ -917,7 +930,7 @@
     font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center}
   .apk{text-align:center}
   .apk-qr{display:inline-block;padding:6px;background:#fff;
-          border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+          border-radius:var(--radius-md);box-shadow:0 2px 8px rgba(0,0,0,.15)}
   .apk-qr img{width:108px;height:108px;display:block}
   .apk-meta{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.6;
     display:flex;flex-direction:column;gap:4px;align-items:center}
@@ -936,7 +949,7 @@
   .dev-right .warn-line{margin-top:8px;font-size:12px;color:var(--warn);
     line-height:1.5}
   /* 代码粘贴框：等宽字体 + 内阴影质感 */
-  .dev-text{width:100%;min-height:132px;padding:10px 16px;border-radius:8px;
+  .dev-text{width:100%;min-height:132px;padding:10px 16px;border-radius:var(--radius-md);
     border:none;background:var(--bg-input);color:var(--fg);
     font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:12px;
     line-height:1.6;resize:vertical;
@@ -984,7 +997,7 @@
     background:color-mix(in srgb, var(--gc,transparent) 7%, var(--bg-head));
     margin:-10px -12px 0;padding:8px 12px 6px;
     border-radius:8px 8px 0 0}
-  .acard-top .act-icon{flex:none;border-radius:8px;object-fit:cover}
+  .acard-top .act-icon{flex:none;border-radius:var(--radius-md);object-fit:cover}
   /* 无图标时的文字占位：与真实图标同尺寸同圆角，避免两种形态形状不一致 */
   .acard-top .act-icon.ph{display:inline-grid;place-items:center;
     width:24px;height:24px;background:var(--subtle);font-size:12px}
@@ -1036,12 +1049,12 @@
   .acard.mopen .act-merged{display:grid;position:fixed;
     min-width:200px;max-width:420px;z-index:60;max-height:180px;overflow-y:auto;
     scrollbar-width:thin;background:var(--bg-raise);border:1px solid var(--line);
-    border-radius:8px;box-shadow:var(--card-shadow);padding:8px 10px}
+    border-radius:var(--radius-md);box-shadow:var(--card-shadow);padding:8px 10px}
   .act-merged-toggle{cursor:pointer}
   .act-mrow{display:flex;align-items:center;gap:8px;min-width:0;min-height:19px}
   .act-mrow .mt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     font-size:12px}
-  .act-del-m{flex:none;width:18px;height:18px;border:none;border-radius:4px;
+  .act-del-m{flex:none;width:18px;height:18px;border:none;border-radius:var(--radius-xs);
     background:transparent;color:var(--muted);font-size:12px;line-height:1;
     cursor:pointer;display:grid;place-items:center}
   .act-del-m:hover{color:var(--err);background:var(--err-bg)}
@@ -1062,6 +1075,37 @@
      多行正文用 pretty 防孤字，两行截断标题用 balance 均衡断点；
      不支持的内核忽略声明、回退原生断行（渐进增强零损害） */
   .live-msg,.act-empty,.emptybox,.log-detail,.hint{text-wrap:pretty}
+  /* ---------- 活动视图切换过渡（2026-11-29 用户要求）----------
+     点「按时间 / 按游戏」原来瞬间整体换掉 DOM，卡片硬跳。
+     这里只做淡入 + 轻微上浮：160ms，只改 opacity/transform，
+     不碰 width/height/margin/padding——不触发布局重排。
+     没抄狛荷屋的底板滑动+逐卡错峰（那套要全局 MutationObserver，~90 行），
+     收益主要来自"别硬跳"，几行 CSS 拿到八成效果。
+     prefers-reduced-motion 下整段关掉（无障碍，与全项目既有做法一致）。 */
+  @keyframes act-view-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .act-view-enter > * {
+    animation: act-view-in 160ms var(--ease-out, ease-out) both;
+  }
+  /* 逐卡错峰：只给前 12 张，每张差 12ms——到第 13 张时已累计 144ms，
+     再多就没意义了（肉眼已看不出差异，纯属浪费） */
+  .act-view-enter > *:nth-child(1)  { animation-delay: 0ms; }
+  .act-view-enter > *:nth-child(2)  { animation-delay: 12ms; }
+  .act-view-enter > *:nth-child(3)  { animation-delay: 24ms; }
+  .act-view-enter > *:nth-child(4)  { animation-delay: 36ms; }
+  .act-view-enter > *:nth-child(5)  { animation-delay: 48ms; }
+  .act-view-enter > *:nth-child(6)  { animation-delay: 60ms; }
+  .act-view-enter > *:nth-child(7)  { animation-delay: 72ms; }
+  .act-view-enter > *:nth-child(8)  { animation-delay: 84ms; }
+  .act-view-enter > *:nth-child(9)  { animation-delay: 96ms; }
+  .act-view-enter > *:nth-child(10) { animation-delay: 108ms; }
+  .act-view-enter > *:nth-child(11) { animation-delay: 120ms; }
+  .act-view-enter > *:nth-child(12) { animation-delay: 132ms; }
+  @media (prefers-reduced-motion: reduce) {
+    .act-view-enter > * { animation: none; }
+  }
   .act-prog{display:flex;align-items:center;gap:8px;font-size:.95em}
   .act-prog .sbar{max-width:220px;height:6px;border-radius:999px}
   .act-prog .sbar i{border-radius:999px}
@@ -1086,10 +1130,10 @@
      margin-right 给标题留呼吸：最初紧贴标题，读成「挑战 幻想真境剧诗」黏连。 */
   .act-kind{flex:none;align-self:center;margin-right:8px;
     font-size:12px;font-weight:600;line-height:1;
-    padding:3px 7px;border-radius:4px;white-space:nowrap;
+    padding:3px 7px;border-radius:var(--radius-xs);white-space:nowrap;
     background:var(--subtle);color:var(--text-secondary)}
   /* 底部「已完成」抽屉：48px 把手 + 40vh 展开体，内部卡片半透明无进度条 */
-  .act-drawer{margin-top:16px;border:none;border-radius:8px;
+  .act-drawer{margin-top:16px;border:none;border-radius:var(--radius-md);
               background:var(--bg-card);overflow:hidden}
   .act-drawer-handle{display:flex;align-items:center;gap:8px;width:100%;height:48px;
     padding:0 20px;background:transparent;border:none;color:var(--text-secondary);
@@ -1115,7 +1159,7 @@
   .act-drawer .acard .act-life{display:none}
   .acard .act-del{flex:none}
   .acard:hover .act-del{opacity:1}
-  .act-del{width:22px;height:22px;padding:0;border-radius:4px;border:1px solid transparent;
+  .act-del{width:22px;height:22px;padding:0;border-radius:var(--radius-xs);border:1px solid transparent;
     background:transparent;color:var(--muted);font-size:14px;line-height:1;cursor:pointer;
     opacity:.5}
   .act-del:hover{background:rgba(220,38,38,.1);color:var(--err);border-color:rgba(220,38,38,.3)}
@@ -1124,7 +1168,7 @@
   .act-unsupported{padding:6px 12px;font-size:12px;color:var(--muted)}
   .act-unsupported:empty{display:none}
   .au-chip{display:inline-block;font-size:12px;color:var(--muted);background:var(--subtle);
-    border-radius:4px;padding:1px 8px;margin:0 6px 4px 0}
+    border-radius:var(--radius-xs);padding:1px 8px;margin:0 6px 4px 0}
   .au-title{margin-bottom:4px}
 
   /* ---------- 游戏迷你卡（每日报表概览） ----------
@@ -1135,7 +1179,7 @@
   .gcards{display:grid;
           grid-template-columns:repeat(auto-fill, minmax(420px, 1fr));
           gap:16px;align-content:start}
-  .gcard{border-radius:8px;padding:16px 16px;min-width:0;cursor:grab;
+  .gcard{border-radius:var(--radius-md);padding:16px 16px;min-width:0;cursor:grab;
          display:flex;flex-direction:column;gap:8px;
          background:var(--bg-raise);box-shadow:var(--card-shadow);
          transition:box-shadow .2s ease, background-color .2s ease}
@@ -1148,7 +1192,7 @@
   .gcard:hover, .gcard.active{
     outline:1px solid var(--accent-blue);outline-offset:-1px;
     position:relative;z-index:60}  .gcard-head{display:flex;align-items:center;gap:8px;min-width:0}
-  .gcard-ico{width:40px;height:40px;border-radius:8px;object-fit:cover;flex:none}
+  .gcard-ico{width:40px;height:40px;border-radius:var(--radius-md);object-fit:cover;flex:none}
   .gcard-daily{display:flex;align-items:center;gap:6px;min-height:20px;
                font-size:12px;overflow:hidden}
   /* 手动卡底行：模式文字居左、打卡钮居右，按钮中线与文字行对齐 */
@@ -1199,7 +1243,7 @@
   /* ---------- 最近 7 天热力图（GitHub 式） ---------- */
   .heatmap{display:flex;flex-direction:column;gap:8px;width:100%;
            flex:1 0 auto;min-height:min-content;
-           background:var(--bg-sub);border-radius:8px;padding:10px}
+           background:var(--bg-sub);border-radius:var(--radius-md);padding:10px}
   /* 行多时纵向滚动（GitHub 范式：格子定尺寸不压缩）；表头吸顶。
      限高必须落在**行间隙**（10+22+6×44+6×8+10=346）：切在格子中间会造出
      「视觉露 8px、hit-test 全在裁剪区外」的死格——长按/点击全穿透（实锤）。 */
@@ -1208,7 +1252,7 @@
   @keyframes rl-flash{from{filter:brightness(1.35)}to{filter:brightness(1)}}
   /* 2026-11-25：去掉卡内 max-height/滚动，热力图按内容自然长高，
      整页滚动由 .main 统一承担（和定时页/设置页一致，不再画中画） */
-  .hm-scroll{max-height:none;overflow-y:visible;border-radius:8px}
+  .hm-scroll{max-height:none;overflow-y:visible;border-radius:var(--radius-md)}
   .hm-scroll .heatmap{border-radius:0}
   .hm-row{display:grid;grid-template-columns:150px repeat(7,1fr);gap:8px;min-width:0;
           flex:0 0 auto;height:52px}   /* 行高固定 52px，不拉伸不压缩（2026-11-26 44→52） */
@@ -1217,7 +1261,7 @@
   @media (max-width:760px){ .hm-row{grid-template-columns:96px repeat(7,1fr)} }
   .hm-label{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;
     min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .hm-cell{height:52px;border-radius:4px;display:flex;align-items:center;
+  .hm-cell{height:52px;border-radius:var(--radius-xs);display:flex;align-items:center;
     justify-content:center;font-size:12px;font-weight:600;min-width:0}
   /* 可长按补录的手动格：果冻 hover（Discord 图标三件套——缩放+圆角 morph
      + overshoot 贝塞尔回弹），按住时压得更深；title 兜底触屏。
@@ -1227,7 +1271,7 @@
                border-radius .28s cubic-bezier(.175,.885,.32,1.275),
                filter .18s ease}
   .hm-cell.editable:hover,.mc-day.editable:hover,.mc-day.mc-open:hover{
-    transform:scale(.92);border-radius:12px;filter:brightness(1.08)}
+    transform:scale(.92);border-radius:var(--radius-lg);filter:brightness(1.08)}
   .hm-cell.editable:active,.mc-day.editable:active,.mc-day.mc-open:active{transform:scale(.88)}
   .hm-cell.dl-pressing,.mc-day.dl-pressing{
     transform:scale(.85)!important;filter:brightness(1.2)}
@@ -1306,7 +1350,7 @@
   .recent .i-no{color:var(--err)}
   /* 一格 = 一条推送；高度写死，超出的正文被裁掉，只有真被裁的才显示箭头 */
   .pv-item{position:relative;flex:none;height:58px;overflow:hidden;
-    background:var(--subtle);border-radius:8px;padding:8px 32px 8px 10px;
+    background:var(--subtle);border-radius:var(--radius-md);padding:8px 32px 8px 10px;
     font-family:ui-monospace,Consolas,monospace;word-break:break-all}
   .pv-item.open{height:auto;max-height:220px;overflow-y:auto}
   .pv-empty{padding:16px 2px;color:var(--muted)}
@@ -1322,7 +1366,7 @@
   .pv-item.open .pv-meta{white-space:normal;overflow:visible;text-overflow:clip}
   .pv-toggle{position:absolute;right:5px;top:6px;width:20px;height:20px;padding:0;
     border:none;background:transparent;color:var(--muted);cursor:pointer;
-    border-radius:8px;display:none;align-items:center;justify-content:center}
+    border-radius:var(--radius-md);display:none;align-items:center;justify-content:center}
   .pv-item.has-more .pv-toggle{display:flex}
   .pv-toggle:hover{background:var(--hover);color:var(--fg)}
   /* 展开三角统一为 8px 描边 chevron（2026-11-18 用户裁决）：收起=朝右、
@@ -1338,7 +1382,7 @@
   .link:hover{filter:brightness(1.15)}
   .emptybox .btn{margin-top:8px}
   #toast{position:fixed;left:50%;top:18px;transform:translate(-50%,-14px);
-         background:var(--fg);color:var(--bg);padding:6px 16px;border-radius:4px;
+         background:var(--fg);color:var(--bg);padding:6px 16px;border-radius:var(--radius-xs);
          font-size:12px;opacity:0;pointer-events:none;z-index:99;
          transition:opacity .2s,transform .2s;box-shadow:0 2px 10px rgba(0,0,0,.25);
          max-width:88vw;text-align:center}
@@ -1358,7 +1402,7 @@
     /* 小窗保留游戏图标（2026-11-09 用户裁决：纯文字不直观）——
        缩号塞进标题行（概览 24 / 实时 22），卡片高度不变。
        例外：本周汇总 chips 行 8 款连排太挤，小窗不显示图标 */
-    .gcard-ico{width:24px;height:24px;border-radius:6px}
+    .gcard-ico{width:24px;height:24px;border-radius:var(--radius-sm)}
     #manual-group .gcard-ico.ph{font-size:14px}
     .live-card-head .gcard-ico.gcard-ico{width:22px;height:22px}
     /* 小窗实时体力两列（与概览同口径）：minmax 420→300；
@@ -1385,7 +1429,7 @@
   h2 .ico{vertical-align:-3px}
   .console-title .ico{vertical-align:-3px}
   /* 胶囊平台图标：与游戏图标同一资产链路（官方 artwork 1x/2x + mtime 戳） */
-  .cap-ico img{width:22px;height:22px;border-radius:8px;object-fit:cover;
+  .cap-ico img{width:22px;height:22px;border-radius:var(--radius-md);object-fit:cover;
                display:inline-block;vertical-align:middle}
 
   /* ---------- 设计 token（R1 落盘）----------
@@ -1403,7 +1447,7 @@
      badge/.st = 短状态胶囊；err-t/.warn-t = 长消息文字色；dim = 刻意弱化；
      cred-dot = 行内补充点（永远伴随文字出现，不单独承义）。
      四个表面（凭证/守护/实时/扫码）已收敛于此词汇表——新代码禁止发明第五种形态 */
-  .st{display:inline-block;padding:1px 8px;border-radius:4px;font-size:12px;
+  .st{display:inline-block;padding:1px 8px;border-radius:var(--radius-xs);font-size:12px;
       background:var(--subtle);color:var(--muted)}
   .st.ok{color:var(--ok);background:var(--ok-bg)}
   .st.warn{color:var(--warn);background:rgba(224,160,64,.15)}
@@ -1434,7 +1478,7 @@
      「宽度由列数吸收」的正确机制；420px 下限保证卡内进度条不失真 */
   #live-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px}
   #live-grid .emptybox{grid-column:1/-1}
-  .live-card{background:var(--bg-raise);border-radius:8px;padding:14px 16px;min-width:0;cursor:grab;
+  .live-card{background:var(--bg-raise);border-radius:var(--radius-md);padding:14px 16px;min-width:0;cursor:grab;
              position:relative;box-shadow:var(--card-shadow);
              transition:box-shadow .2s ease, background-color .2s ease}
   /* 与日常概览 .gcard:hover 同款 hover（优化清单 #7）：outline 描边不用 border，
@@ -1455,7 +1499,7 @@
     background:color-mix(in srgb, var(--gc,transparent) 7%, var(--bg-head));
     margin:-14px -16px 0;padding:10px 16px 8px;
     border-radius:8px 8px 0 0}
-  .live-card-head .gcard-ico{width:28px;height:28px;border-radius:8px;margin-right:0}
+  .live-card-head .gcard-ico{width:28px;height:28px;border-radius:var(--radius-md);margin-right:0}
   .live-name{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .live-msg{margin-top:10px;font-size:12px;line-height:1.6;word-break:break-all}
   .live-res{display:flex;align-items:baseline;gap:8px;margin-top:12px;font-size:15px}
@@ -1497,11 +1541,11 @@
   .upd-hero-ver{font-size:22px;font-weight:700;color:var(--fg);letter-spacing:.5px}
   .upd-cur{font-size:12px;color:var(--muted)}
   .upd-notes{white-space:pre-wrap;word-break:break-word;font:12px/1.6 inherit;
-             background:var(--bg-sub);border-radius:6px;padding:10px 12px;
+             background:var(--bg-sub);border-radius:var(--radius-sm);padding:10px 12px;
              max-height:180px;overflow-y:auto;margin:0 0 10px;color:var(--fg)}
   .upd-src-title{font-size:12px;color:var(--muted);margin-bottom:6px}
   .upd-card{display:flex;align-items:center;gap:10px;padding:10px 12px;
-            border-radius:8px;background:var(--bg-sub);text-decoration:none;
+            border-radius:var(--radius-md);background:var(--bg-sub);text-decoration:none;
             margin-bottom:6px;transition:background .15s}
   .upd-card:hover{background:var(--btn-hover)}
   .upd-card-ico{width:18px;height:18px;color:var(--muted);flex:none}
@@ -1523,8 +1567,8 @@
   .upd-dl-btn[hidden]{display:none}
   .upd-dl-prog{padding:2px 0}
   .upd-dl-prog[hidden]{display:none}
-  .upd-dl-bar{height:8px;border-radius:4px;background:var(--bg-sub);overflow:hidden}
-  .upd-dl-bar i{display:block;height:100%;width:0;border-radius:4px;
+  .upd-dl-bar{height:8px;border-radius:var(--radius-xs);background:var(--bg-sub);overflow:hidden}
+  .upd-dl-bar i{display:block;height:100%;width:0;border-radius:var(--radius-xs);
                 background:var(--accent-blue);transition:width .3s}
   .upd-dl-txt{font-size:11px;color:var(--subtle);margin-top:4px;text-align:center}
   /* 完成态（2026-11-16 二改）：主按钮「立即安装」+ 一行小字说明。
@@ -1551,7 +1595,7 @@
   /* 月报总表（2026-11-27 #12 定稿）：去颜色深浅，格子写日期+游戏完成数（显示即实际） */
   .mc-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
   .mc-wd{font-size:11px;color:var(--muted);text-align:center}
-  .mc-day{height:34px;border-radius:4px;display:flex;flex-direction:column;
+  .mc-day{height:34px;border-radius:var(--radius-xs);display:flex;flex-direction:column;
     align-items:center;justify-content:center;gap:1px;background:var(--subtle);
     font-size:11px;color:var(--text-secondary);cursor:default}
   .mc-day span{line-height:12px}
@@ -1567,7 +1611,7 @@
   .monthday-list{display:flex;flex-direction:column;gap:6px;
     max-height:52vh;overflow:auto;padding:2px}
   .monthday-row{display:flex;align-items:center;gap:9px;padding:9px 12px;
-    border-radius:6px;background:rgba(255,255,255,.05);cursor:pointer;
+    border-radius:var(--radius-sm);background:rgba(255,255,255,.05);cursor:pointer;
     font-size:13px;user-select:none}
   .monthday-row:hover{background:rgba(255,255,255,.09)}
   .monthday-row:active{transform:scale(.985)}
@@ -1584,7 +1628,7 @@
   .actdel-list{display:flex;flex-direction:column;gap:6px;
     max-height:52vh;overflow:auto;padding:2px}
   .actdel-row{display:flex;align-items:center;gap:10px;padding:8px 10px;
-    border-radius:6px;background:rgba(255,255,255,.05)}
+    border-radius:var(--radius-sm);background:rgba(255,255,255,.05)}
   .actdel-row .gcard-ico{width:26px;height:26px}
   .actdel-meta{display:flex;flex-direction:column;min-width:0;flex:1;
     font-size:13px;line-height:1.4}
@@ -1623,11 +1667,11 @@
     transform:rotate(-90deg);transition:transform .15s ease}
   .drawer-arrow.open{transform:rotate(0)}
   .drawer-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:30;
-    background:var(--bg-card);border-radius:8px;padding:6px;display:grid;gap:2px;
+    background:var(--bg-card);border-radius:var(--radius-md);padding:6px;display:grid;gap:2px;
     min-width:180px;box-shadow:0 10px 30px rgba(0,0,0,.4);
     border:1px solid color-mix(in srgb, var(--muted) 35%, transparent)}
   .drawer-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;
-    border:none;background:transparent;border-radius:6px;color:var(--text-secondary);
+    border:none;background:transparent;border-radius:var(--radius-sm);color:var(--text-secondary);
     cursor:pointer;font-size:13px;font-family:inherit;text-align:left}
   .drawer-menu button:hover{background:var(--hover);color:var(--fg)}
   .drawer-menu[hidden]{display:none}
@@ -1639,7 +1683,7 @@
   .kuro-modes{margin-bottom:14px}
   .kuro-row{display:flex;gap:8px;margin-bottom:10px}
   .kuro-row input{flex:1;min-width:0;background:var(--subtle);border:1px solid var(--line);
-    border-radius:8px;padding:9px 12px;color:var(--fg);font-family:inherit;font-size:14px}
+    border-radius:var(--radius-md);padding:9px 12px;color:var(--fg);font-family:inherit;font-size:14px}
   .kuro-row input:focus{outline:none;border-color:var(--accent,#7c5cff)}
   .kuro-row .btn{flex:none}
   .kuro-hint{font-size:12px;line-height:1.6;color:var(--muted);margin:6px 0 10px}
@@ -1651,7 +1695,7 @@
   /* ---- 结束推送三段·卡片段位标记（2026-11-11 #9，与英雄卡关联）---- */
   .row-tiers{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;
     margin-top:10px;align-items:stretch}
-  .row-tiers .btn{border-radius:4px}
+  .row-tiers .btn{border-radius:var(--radius-xs)}
   .act-tiers{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
   .act-tier{flex:none;font-size:12px;font-weight:600;line-height:1;
     padding:4px 8px;border-radius:999px;
@@ -1706,7 +1750,7 @@
   .df-label{flex:none;width:64px;color:var(--muted)}
   .df-row input[type=text],.df-row input[type=time],.df-row textarea{
     flex:1;min-width:0;background:var(--subtle);border:1px solid var(--line);
-    border-radius:8px;padding:8px 10px;color:var(--fg);font-family:inherit;font-size:14px}
+    border-radius:var(--radius-md);padding:8px 10px;color:var(--fg);font-family:inherit;font-size:14px}
   .df-row textarea{resize:vertical}
   .df-row input[type=checkbox]{width:auto}
   .df-row.is-disabled{opacity:.5}
@@ -1715,7 +1759,7 @@
      窄弹窗放不下时自动换行 */
   .wd-picker{display:flex;gap:4px;flex:1;min-width:0;flex-wrap:wrap}
   .wd-chip{flex:none;min-width:34px;height:28px;border:1px solid var(--line);
-    background:var(--subtle);color:var(--muted);border-radius:8px;
+    background:var(--subtle);color:var(--muted);border-radius:var(--radius-md);
     font-family:inherit;font-size:13px;cursor:pointer;padding:0 10px}
   .wd-chip:hover{color:var(--fg)}
   .wd-chip.on{background:var(--brand);border-color:var(--brand);
@@ -1726,7 +1770,7 @@
   .bgr-row.is-off .bgr-min,.bgr-row.is-off .bgr-unit{opacity:.4}
   .bgr-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .bgr-min{background:var(--subtle);border:1px solid var(--line);
-    border-radius:8px;color:var(--fg);font-family:inherit;font-size:14px}
+    border-radius:var(--radius-md);color:var(--fg);font-family:inherit;font-size:14px}
   /* 全局 input[type=number]{width:100%;height:42px} 特异性更高（0,1,1），
      必须用属性选择器同杠才能把宽度压回 72px（2026-11-13 用户截图实锤） */
   input[type=number].bgr-min{width:72px;flex:none;height:32px;padding:0 8px}
@@ -1770,7 +1814,7 @@
   .df-times{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
   .df-time-line{display:flex;align-items:center;gap:6px}
   .df-time-line input[type=time]{flex:1;min-width:0;background:var(--subtle);
-    border:1px solid var(--line);border-radius:8px;padding:8px 10px;
+    border:1px solid var(--line);border-radius:var(--radius-md);padding:8px 10px;
     color:var(--fg);font-family:inherit;font-size:14px}
   .df-time-del{flex:none;width:26px;padding:0}
   .df-time-add{flex:none}

@@ -3989,6 +3989,15 @@ function actViewMode(){
     localStorage.setItem('rl-actview', b.dataset.view);
     paint();
     if (window.__lastActivities) renderActivities(window.__lastActivities);
+    /* 视图切换过渡（2026-11-29）：重渲染后给两个网格加淡入类。
+       必须是 renderActivities 之后再取——它在渲染时重建了 .act-grid 节点，
+       提前取到的是已被替换掉的旧节点。按游戏视图有多个网格（每组一个），
+       故用 querySelectorAll 而非单取。动画结束就摘掉类，避免和后续
+       刷新/删除重渲染的动效叠加。 */
+    document.querySelectorAll('#act-list .act-grid').forEach(function(grid){
+      grid.classList.add('act-view-enter');
+      setTimeout(function(){ grid.classList.remove('act-view-enter'); }, 400);
+    });
   });
   paint();
 })();
