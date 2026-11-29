@@ -4047,15 +4047,26 @@ function renderActivities(d){
     /* 同游戏同截止合并：仅「即将结束」（hours_left ≤ 用户提醒窗口
        window_hours）时才并，平常各是各的卡 */
     const winH = +d.window_hours > 0 ? +d.window_hours : 72;
+    /* 2026-11-30 用户裁决：「已经按游戏筛选了，就不要再放合并卡了」。
+       合并桶 key 不含游戏维度（2026-11-09 需求），实测会撞桶：
+       m:3 = 原神·压力方块 + 星铁·取象为文 + 绝区零×2（跨 3 款）；
+       m:27 = 绝区零·决战于黎明之前 + 原神·幻想真境剧诗（跨 2 款）。
+       **两个视图对合并的诉求相反**：
+       · 按时间——合并有意义（同一小时到期的并成一张，一眼看完这批要打什么）；
+       · 按游戏——按定义就是按游戏分，跨游戏合并直接违背这个模式的目的，
+         而且合并卡没有游戏归属，塞进任何一组的组头下都是错的。
+       故只在「按时间」视图合并。 */
+    const isGameView = actViewMode() === 'game';
     const mergeBuckets = {};
     const mergedOngoing = [];
     ongoing.forEach(function(x){
       /* 合并桶（2026-11-09 用户需求 + 2026-11-14 用户实证修订）：
          不带游戏维度 + **小时粒度分桶**——按精确 end 秒级分桶会让
          03:59:59 vs 04:00:00 这种 1 秒差「并列」活动分家（用户实证：
-         星铁支配遗忘没并入绝区零+原神合并卡）。同一小时内到期并成一卡。 */
+         星铁支配遗忘没并入绝区零+原神合并卡）。同一小时内到期并成一卡。
+         2026-11-30：按游戏视图下 bucket 恒为 null，即完全不合并。 */
       const h = (+x.hours_left || 0);
-      const bucket = (x.ending_soon && h <= winH)
+      const bucket = (x.ending_soon && h <= winH && !isGameView)
         ? 'm:' + Math.max(1, Math.ceil(h)) : null;
       if (!bucket) { mergedOngoing.push(x); return; }
       (mergeBuckets[bucket] = mergeBuckets[bucket] || []).push(x);
